@@ -18,12 +18,16 @@
  * 1333 samples; TAIL adds two symbols. */
 #define DECT_MASK_SYNC_LEAD_SAMPLES 240u
 #define DECT_MASK_SYNC_TAIL_SAMPLES 1361u
-/* An undecoded energy onset keeps this many samples from the start of its first loud block. */
-#define DECT_MASK_ENERGY_KEEP_SAMPLES 1600u
+/* An undecoded energy onset keeps this many samples from the start of the block where it rose above
+ * the floor. Preamble, S and A fields are 1333 samples and a kept onset lies less than 53 samples
+ * after the packet's first sample, so no B-field symbol is kept (a few last A-field bits are lost). */
+#define DECT_MASK_ENERGY_KEEP_SAMPLES 1280u
 /* No second energy onset this soon after one (400 us: longer than a P32 packet). */
 #define DECT_MASK_HOLDOFF_SAMPLES 6400u
-/* A block is loud when its mean power exceeds this multiple of the quietest block's. */
+/* A block is loud when its mean power exceeds this multiple of the quietest block's, and above the
+ * floor when it exceeds the smaller multiple. */
 #define DECT_MASK_THRESHOLD_RATIO 4u
+#define DECT_MASK_FLOOR_RATIO 2u
 
 #define DECT_MASK_WINDOWS_MAX 64u
 
@@ -39,8 +43,10 @@ dect_status_t dect_mask_block_power(const dect_capture_t *capture, uint32_t bloc
 /*
  * Build the keep-windows, sorted and non-overlapping.
  * For each burst: the sync window above, clipped to the capture.
- * For each energy onset (a loud block after a quiet one; the first block never counts, because its
- * packet may have started earlier) that no sync window touches: DECT_MASK_ENERGY_KEEP_SAMPLES.
+ * For each energy onset that no sync window touches: DECT_MASK_ENERGY_KEEP_SAMPLES. An onset is the
+ * first block of a run of blocks above the floor, and counts only if the run has a loud block. A run
+ * that includes the first block never counts, because its packet may have started earlier. So a weak
+ * packet that turns loud inside its B field opens nothing there.
  * An energy onset that a sync window touches adds nothing.
  * bursts may be NULL if burst_count is 0. DECT_E_FULL: more windows than capacity; the first
  * `capacity` are valid (the rest stays masked). DECT_E_ARG: NULL, capacity 0, malformed capture.
