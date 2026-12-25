@@ -53,9 +53,10 @@ dect_status_t dect_synth_bits(const dect_synth_burst_t *burst, uint8_t *bits, si
                               size_t *count);
 
 /*
- * Render samples first_sample .. first_sample+count-1 into words. Packets are summed, then noise, DC
- * and I/Q error are applied, then rounding and clipping to -512..511. Packets wholly or partly
- * outside the window contribute what falls inside. The transmitter is silent outside a packet apart
+ * Render samples first_sample .. first_sample+count-1 into words. Packets are summed, then noise is
+ * added, then the I/Q error, then DC (so dc_i and dc_q appear unaltered), then the I/Q swap, then
+ * rounding and clipping to -512..511. Packets wholly or partly outside the window contribute what
+ * falls inside. The transmitter is silent outside a packet apart
  * from a short ramp.
  * bursts may be NULL if burst_count is 0. DECT_E_ARG: NULL, count 0, a carrier or direction out of
  * range, or a negative amplitude.
