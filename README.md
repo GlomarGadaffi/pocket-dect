@@ -112,5 +112,6 @@ a board, in order, are gates B0 to B2 of the architecture: `selftest`, `envelope
 GPL-3.0-or-later ([`LICENSE`](LICENSE)). The firmware links `esp_sdr` from
 [NoModem](https://github.com/jonathanmuller/NoModem) (GPL-3.0-or-later, based on
 [ESPARGOS esp-sdr](https://github.com/ESPARGOS/esp-sdr)) and tables from esp-sdr. The rest of NoModem is AGPL and is
-not linked. A built image also contains ESP-IDF and Espressif's binary PHY library; whether such an image may be
+not linked. `esp_sdr` calls an OS layer named `sdr_os`, which is AGPL in NoModem. The one here is rewritten under the GPL
+to the same interface, but its author had read the original, so it is not a clean-room implementation. A built image also contains ESP-IDF and Espressif's binary PHY library; whether such an image may be
 distributed under the GPL has not been assessed. The ITU-T test sequences are downloaded, not redistributed.
