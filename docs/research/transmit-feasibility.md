@@ -185,7 +185,10 @@ table; reading 15.323(f) as stability rather than absolute accuracy is assumed].
   assumed 100 cycles per sample for filtering and demodulation that is 67 MHz of one 240 MHz core.
   Burst synthesis of 14,700 samples at an assumed 20 cycles each is about 1.2 ms per frame [assumed].
 - Plan: radio on core 1, as upstream (`README.md:427`); SIP, codec and network on core 0.
-- No cycle count has been measured. The host receive chain can supply the first real figure.
+- No cycle count has been measured. The receive chain written since counts to about 113 cycles per sample per
+  carrier in plain C (26.0 M cycles for 46,080 samples and five carriers, `docs/ARCHITECTURE.md` 5.2) [estimate], so
+  one carrier in one receive slot would be about 76 MHz of one core [calc]. `selftest` on a board gives the first
+  measured figure.
 
 ## Ethernet and a radio that locks interrupts: feasible, with rules
 
@@ -269,7 +272,8 @@ of this, which supports keeping the released firmware receive-only.
 `sdr/CMakeLists.txt:5` requires the `sdr_os` component, and `sdr_os` is **AGPL-3.0-or-later**
 (SPDX lines in `components/common/sdr_os/`), unlike `esp_sdr` (GPL-3.0-or-later). Linking it
 brings AGPL terms into the image. The alternative is our own GPL implementation of the small
-interface that `esp_sdr` uses, without copying upstream's header. This needs a decision.
+interface that `esp_sdr` uses, without copying upstream's header. That alternative was taken:
+`firmware/dect_scan/components/sdr_os/` is our own GPL-3.0-or-later layer and no AGPL file is linked.
 
 ## What would settle the unknowns, cheapest first
 

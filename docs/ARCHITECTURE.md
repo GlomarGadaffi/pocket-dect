@@ -1,6 +1,7 @@
 # pocket-dect architecture
 
-Written 2026-12-24. Nothing described here has run on a board and no firmware has been compiled.
+Written 2026-12-24. Nothing described here has run on a board and no firmware has been compiled. Gates G0 to G2 of
+section 10 pass on the host (MSVC); simulated sweeps are in [`RESULTS.md`](RESULTS.md).
 
 Labels: **[sourced]** read in the cited text or code, **[calc]** arithmetic, **[sim]** the throwaway simulation of
 section 5.4, **[estimate]** a guess to be measured, **[claimed]** a third party's report.
@@ -23,7 +24,9 @@ this repo's current plan. It is a separate decision behind the gates of section 
 Limits that every module follows:
 
 - Firmware links no transmit code (checked at build time). Host code may generate bursts.
-- Only the S field and the A field are used. The B field is never decoded, stored or exported.
+- Only the S field and the A field are used. The B field is never decoded. A raw-sample export of a decoded packet
+  runs two symbols past a63 (margin for the filters: with one symbol less, the masked copy of a weak packet no longer
+  decoded in simulation), and packets that overlap in time on different carriers cannot be separated (section 8).
 - Of the A-field tails only NT (identity) and QT (system information) are kept.
 - No cipher attacks, key recovery or pairing attacks.
 - GPL-3.0-or-later. From upstream only `esp_sdr` and `third_party/esp-sdr` are linked.
@@ -99,18 +102,27 @@ mode; the analog filter's rejection there is unmeasured.
 - With 64 samples of margin at each end, one capture holds every packet whose p0 falls in a 44619-sample window.
   Four windows 40000 apart cover the frame with 4619 samples (289 us) to spare.
 - The next capture starts (k + 1/4) frames after the previous one. 4k+1 is odd, so with steady k each phase sees all
-  16 frames of a multiframe. With k = 6 a sweep of four takes 250 ms and all 64 phase/frame pairs take 4 s. So the
-  QT message (frame 8 only) from a base that stays on its slot is expected within 4 s; NT comes much sooner.
+  16 frames of a multiframe. With the processing time of 5.2, k = 12: a sweep of four takes 490 ms and all 64
+  phase/frame pairs take 7.8 s. So the QT message (frame 8 only) from a base that stays on its slot is expected within
+  8 s; NT comes much sooner.
 
 ### 5.2 CPU per capture [estimate, to be measured at B0]
 
-| Work | Cycles | At 240 MHz |
-|---|---|---|
-| Mix and decimating filter, 46080 samples x 5 carriers x 40 | 9.2 M | 38 ms |
-| Discriminator and sync search, 11520 samples x 5 x 60 | 3.5 M | 14 ms |
-| Total | 12.7 M | about 53 ms, so k = 6 |
+A count of the operations in `components/dect_phy/src/dect_phy.c` times assumed costs per operation in plain C, for
+46080 samples and five carriers:
 
-Gate: at most 100 ms per span on the board, else process fewer carriers per capture.
+| Work | Cycles |
+|---|---|
+| Mix | 4.6 M |
+| Decimate | 1.8 M |
+| Resampling filter | 9.6 M |
+| Discriminator | 5.3 M |
+| Sync search | 4.6 M |
+| Total | 26.0 M, about 108 ms at 240 MHz |
+
+Gate: at most 100 ms per span on the board, else process fewer carriers per capture. **The estimate is over the
+gate.** The options are SIMD for the filter, fewer carriers per capture, or a longer gate (the scheduler accepts any
+processing time; it only sweeps more slowly).
 
 ### 5.3 Memory
 
@@ -208,6 +220,10 @@ Test data goes in `host/tests/data/` (`DECT_TESTDATA_DIR`). Tests are plain prog
 
 The code must build with MSVC (`/W4 /WX`) and GCC (`-Wall -Wextra -Werror`). Only MSVC is available locally.
 
+`dect_e2e_test.c` and the sweep tool `host/tools/dect_sweep.c` share the simulation in `host/tests/e2e_sim.h`.
+Besides G2 the test runs five bases on five carriers (also with a crystal off by +20 and -40 ppm), noise alone, the
+export mask over simulated captures, and `dect_decode` over the resulting files.
+
 ## 8. Firmware contract
 
 ESP-IDF 6.1.1, target esp32s3, built only in GitHub Actions. Radio settings start from those upstream calibrated
@@ -235,6 +251,12 @@ against (`NoModem/components/modem/lte_netif/sdkconfig.lte`): 240 MHz, 1 kHz tic
   (all-zero lines may be omitted), then `END crc32=<CRC-32 of all count words, little-endian>`. Words come only
   from `dect_mask_read`. `tools/iq_plot.py` (standard library only) checks the CRC and writes the `.iq` file of
   `dect_common.h`.
+- **What the mask keeps.** For a packet with a good R-CRC, `[p0 - 240, p0 + 1361)`: preamble, S, A and two symbols.
+  For energy that did not decode, 1280 samples from the block where it rose above twice the quietest block, which
+  ends before symbol 96. It works on the wideband signal, so another carrier's B field that is on the air at the
+  same moment is inside the window.
+- **Span length.** `esp_sdr_rx_capture_span_at` returns the count asked for plus however late the last bank switch
+  was (read from `esp_sdr_rx_span.c`, not observed). `main/capture_clip.h` cuts it to 46080.
 - **No transmit:** a post-link check in the style of `NoModem/apps/cell_scan/no_tx.cmake`. It fails on any symbol
   starting `esp_sdr_tx_`, `esp_sdr_dac_`, `force_tx_gain`, `esp_wifi_80211_tx`, `esp_wifi_start` or
   `esp_bt_controller_`, and also fails if `esp_sdr_rx_capture_span_at` is absent (so an empty symbol list cannot
@@ -254,7 +276,7 @@ Expected values come from the specification, from bytes captured from a real bas
 | tracker | confirm needs 2; duplicate across carriers keeps the stronger; QT before and after its NT associates; full table behaves as stated; 10^6 random observations stay in bounds |
 | phy | gates P1 to P9 below, using its own minimal modulator so it does not wait for synth |
 | sched | every packet position (steps of 16 samples over a frame) lies in a capture window; for k = 1..20 all 64 phase/frame pairs within 64 captures; 10 ppm correction moves a start by 24 cycles per frame; time conversion round trips |
-| mask | every sample outside the stated windows is zero; a capture starting mid-packet opens no window there; noise only gives no window; a long steady carrier gives at most one; an undecoded packet keeps nothing from 1760 samples after its first sample |
+| mask | every sample outside the stated windows is zero; a capture starting mid-packet opens no window there; noise only gives no window; a long steady carrier gives at most one; an undecoded packet keeps nothing from 1333 samples after its first sample |
 | g726 | ITU-T test sequences if they can be obtained legally, else bit comparison against an independent implementation's output, labelled as such; G.711 anchors `0xFF`=0, `0x80`=32124, `0x00`=-32124 |
 
 Phy gates (amplitude 100 LSB, noise from `sigma = a * sqrt(13.889 / (2 * 10^(EbN0/10)))`, random timing phase):
@@ -306,5 +328,7 @@ Each needs the owner's decision, and a failure stops the work.
 - Any R-CRC from the air (the public sample capture stores zeros there).
 - What a US base broadcasts for RF band, carrier number and carrier availability.
 - Behaviour of consumer eco modes. Bench tests turn them off.
+- That the span's segments are laid out as `esp_sdr_rx_span.c` reads (the engine's write position restarting near
+  zero is what keeps them to five).
 - ESP-DECT's claims.
 - That the linker drops all transmit code from our image.
