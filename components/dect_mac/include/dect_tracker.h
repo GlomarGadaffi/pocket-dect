@@ -12,6 +12,9 @@
 #define DECT_TRACKER_BASES_MAX 8u
 /* Two sightings are the same slot position if their times agree modulo a frame within this (20 us). */
 #define DECT_TRACKER_PHASE_TOL_TICKS 320u
+/* A Qt and the identity it is matched with are at most this far apart in time (2 s): slot positions
+ * drift, so an older pairing would say nothing about which base sent the Qt. */
+#define DECT_TRACKER_QT_HOLD_TICKS (200ull * DECT_FRAME_TICKS)
 /* Within one batch, equal A fields this close in time are one packet seen on two carriers. */
 #define DECT_TRACKER_DUP_TICKS 200u
 #define DECT_TRACKER_CONFIRM_COUNT 2u
@@ -44,8 +47,10 @@ typedef struct {
     uint32_t nt_from_base;
     uint32_t nt_from_handset;
     uint32_t qt_count;
-    /* Start of slot 0 modulo DECT_FRAME_TICKS, from a QT static message: packet time minus
-     * slot_number slots. */
+    /* Start of slot 0 modulo DECT_FRAME_TICKS, from a QT static message: packet time minus the
+     * packet's offset into the frame. That offset is slot_number slots, plus 12 slots if nr is 1
+     * (EN 300 175-3 table 7.4), plus half a slot if start_position says f240 (table 7.6). Reserved
+     * slot numbers (12..15) and start positions (1, 3) set no anchor. */
     uint32_t frame_anchor_ticks;
     uint32_t multiframe;
     uint64_t last_seen_ticks;
@@ -76,10 +81,11 @@ dect_status_t dect_tracker_init(dect_tracker_t *tracker);
  * duplicate removal: the copy with the highest power is kept. obs is not retained.
  *
  * NT creates or updates the base with that RFPI. A QT carries no identity: it is applied to the base
- * whose latest base NT shares its slot position (DECT_TRACKER_PHASE_TOL_TICKS). An unmatched QT is
- * held in a small bounded list, oldest dropped, and applied when such an NT arrives. Only packets
- * with direction DECT_DIR_FP move slot positions or carry QT. A full table evicts the longest-unseen
- * unconfirmed entry; if there is none, the new RFPI is dropped and counted.
+ * whose latest base NT shares its slot position (DECT_TRACKER_PHASE_TOL_TICKS) and is no further from
+ * it in time than DECT_TRACKER_QT_HOLD_TICKS. An unmatched QT is held in a small bounded list, oldest
+ * dropped, and applied when such an NT arrives. Only packets with direction DECT_DIR_FP move slot
+ * positions or carry QT. A full table evicts the longest-unseen unconfirmed entry; if there is none,
+ * the new RFPI is dropped and counted. Confirmed entries do not age out.
  *
  * DECT_E_ARG: NULL, or a carrier or direction out of range (then nothing is added).
  * DECT_E_STATE: not initialised.
