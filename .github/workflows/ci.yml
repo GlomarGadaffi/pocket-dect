@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: host tests (gcc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The ITU-T G.726 test sequences are not in the repo (their licence differs); the script checks each SHA-256.
+      - name: Fetch ITU-T G.726 test sequences
+        run: python3 components/g726/reference/fetch_itu_vectors.py
+      - name: Configure
+        run: cmake -S host -B build-host -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=gcc
+      - name: Build
+        run: cmake --build build-host -j 4
+      - name: Test
+        env:
+          G726_REQUIRE_ITU: "1" # fail, rather than skip, if the sequences are missing
+        run: ctest --test-dir build-host --output-on-failure
+
+  firmware:
+    name: firmware build (ESP-IDF 6.1.1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build dect_scan
+        shell: bash
+        # The post-link no_tx check and upstream's radio_guard.ld asserts are part of this build.
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh"
+          idf.py -C firmware/dect_scan set-target esp32s3 build
