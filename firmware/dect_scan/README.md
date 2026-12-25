@@ -21,7 +21,7 @@ supported.
 | `selftest` | decodes an embedded packet without starting the radio and prints cycle counts |
 | `scan [s]` | sweeps the whole 10 ms frame and lists the bases heard |
 | `watch [s]` | follows the first base heard and prints each packet; needs a `scan` first |
-| `envelope [spans]` | where the energy is in the frame: power only |
+| `envelope [spans]` | where the energy is in the frame: power only. It needs more signal than `scan`, so an empty result does not mean nothing can be decoded |
 | `export` | one capture as masked raw I/Q, for `tools/iq_plot.py` and `host/tools/dect_decode` |
 | `xtal [set <ppb> \| clear]` | crystal correction, kept in NVS |
 | `gain <-1..82>`, `lpf <-1..63>` | radio settings (gain is a table index, not dB; -1 is automatic) |
@@ -29,8 +29,9 @@ supported.
 
 The radio starts at the first command that needs it.
 
-**"No transmit code linked" is not "never radiates".** The build fails if a transmit entry point is linked
-(`no_tx.cmake`), but the closed PHY library stays, including `force_txon_mode`, and its calibration may emit RF.
+**"No transmit code linked" is not "never radiates".** The build fails if one of the transmit entry points
+listed in `no_tx.cmake` is linked, but the closed PHY library stays, including `force_txon_mode`, and its calibration
+may emit RF.
 
 **What `export` can contain.** Raw samples leave the board only through `dect_mask_read()`. A decoded packet
 keeps its preamble, S and A fields and two symbols after them. Energy that did not decode keeps 1280 samples

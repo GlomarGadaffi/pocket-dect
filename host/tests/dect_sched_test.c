@@ -530,6 +530,82 @@ static void mask_dc(void)
     CHECK(windows_for(NULL, 0) == 0);
 }
 
+/* A constant-envelope packet of amplitude `amp` over samples [from, to), with no noise in it. */
+static void weak_packet(int32_t from, int32_t to, int16_t amp)
+{
+    for (int32_t n = from; n < to && n < (int32_t)N; n++) {
+        const uint32_t q4 = (uint32_t)n % 4u;
+        const int16_t i = (int16_t)(q4 == 0u ? amp : (q4 == 2u ? -amp : 0));
+        const int16_t q = (int16_t)(q4 == 1u ? amp : (q4 == 3u ? -amp : 0));
+
+        words[n] = dect_iq_pack(i, q);
+    }
+}
+
+/*
+ * The firmware's `envelope` command. |DC| 57 and packets of amplitude 20 to 40: with the DC counted, a packet
+ * needs amplitude^2 > 3 * (|DC|^2 + noise) to be 4 times the quietest block, about 100 here. About the mean
+ * it needs only to be 4 times the noise, which is about 13.
+ * Block 62 starts at sample 9920 and block 99, which holds the packet's last sample 15888, ends at 16000.
+ */
+static void mask_envelope_dc(void)
+{
+    static dect_envelope_t env;
+    static dect_envelope_t env5;
+    const dect_capture_t c = whole();
+    const dect_capture_t c5 = split5();
+
+    for (int16_t amp = 20; amp <= 40; amp = (int16_t)(amp + 10)) {
+        const uint32_t a2 = (uint32_t)(amp * amp);
+
+        noise_fill();
+        weak_packet(10000, 10000 + 5889, amp);
+        add_dc(40, -40);
+        CHECK(dect_mask_envelope(&c, &env) == DECT_OK);
+        CHECK(env.runs == 1);
+        CHECK(env.run[0].first_block == 62 && env.run[0].blocks == 38);
+        CHECK(env.run[0].peak >= a2 - 2u && env.run[0].peak <= a2 + 2u);
+        CHECK(env.quietest > 0u && env.quietest < 20u);
+        CHECK(env.loudest == env.run[0].peak);
+        CHECK(dect_mask_envelope(&c5, &env5) == DECT_OK);
+        CHECK(memcmp(&env, &env5, sizeof(env)) == 0);
+    }
+    noise_fill();
+    add_dc(-40, 40);
+    CHECK(dect_mask_envelope(&c, &env) == DECT_OK);
+    CHECK(env.runs == 0);
+}
+
+static void mask_envelope_runs(void)
+{
+    static dect_envelope_t env;
+    dect_capture_t c = whole();
+
+    CHECK(dect_mask_envelope(NULL, &env) == DECT_E_ARG);
+    CHECK(dect_mask_envelope(&c, NULL) == DECT_E_ARG);
+    c.segs = 0;
+    env.runs = 7;
+    CHECK(dect_mask_envelope(&c, &env) == DECT_E_ARG);
+    CHECK(env.runs == 7);
+    c.segs = 1;
+
+    /* a run that reaches the end of the capture is closed there: blocks 280 to 287 */
+    noise_fill();
+    packet(280 * 160, N);
+    CHECK(dect_mask_envelope(&c, &env) == DECT_OK);
+    CHECK(env.runs == 1 && env.run[0].first_block == 280 && env.run[0].blocks == 8);
+    CHECK(env.run[0].peak == AMP * AMP);
+
+    /* 20 one-block runs: all counted, the first 16 kept */
+    noise_fill();
+    for (int32_t k = 0; k < 20; k++) {
+        packet((10 + 4 * k) * 160, (11 + 4 * k) * 160);
+    }
+    CHECK(dect_mask_envelope(&c, &env) == DECT_E_FULL);
+    CHECK(env.runs == 20);
+    CHECK(env.run[0].first_block == 10 && env.run[15].first_block == 70 && env.run[15].blocks == 1);
+}
+
 static void mask_quiet_cases(void)
 {
     noise_fill();
@@ -689,6 +765,8 @@ int main(void)
     mask_full();
     mask_random();
     mask_dc();
+    mask_envelope_dc();
+    mask_envelope_runs();
     printf("dect_sched_test: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

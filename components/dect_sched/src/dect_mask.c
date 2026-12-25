@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Privacy mask (dect_mask.h). The energy windows compare block powers about the capture's mean, so that LO
- * leakage does not hide a packet; dect_mask_block_power() reports the power as received.
+ * Privacy mask (dect_mask.h). The energy windows and dect_mask_envelope() compare block powers about the
+ * capture's mean, so that LO leakage does not hide a packet; dect_mask_block_power() reports the power as
+ * received.
  * Where the header leaves room, this errs towards masking more:
  * - a capture that starts loud holds energy onsets off as if it had begun with one, because that packet's B field
  *   is still on the air;
@@ -112,6 +113,49 @@ dect_status_t dect_mask_block_power(const dect_capture_t *capture, uint32_t bloc
     }
     *power = block_mean(capture, total, block, (offset_t){0, 0});
     return DECT_OK;
+}
+
+dect_status_t dect_mask_envelope(const dect_capture_t *capture, dect_envelope_t *envelope)
+{
+    uint32_t total = 0;
+    uint32_t blocks;
+    uint32_t quietest = UINT32_MAX;
+    uint32_t loudest = 0;
+    uint32_t first = 0;
+    uint32_t peak = 0; /* not 0 inside a run */
+    offset_t dc;
+
+    if (capture_total(capture, &total) != DECT_OK || envelope == NULL) {
+        return DECT_E_ARG;
+    }
+    blocks = block_count(total);
+    dc = capture_dc(capture, total);
+    for (uint32_t b = 0; b < blocks; b++) {
+        const uint32_t mean = block_mean(capture, total, b, dc);
+
+        quietest = mean < quietest ? mean : quietest;
+        loudest = mean > loudest ? mean : loudest;
+    }
+    memset(envelope, 0, sizeof(*envelope));
+    envelope->quietest = quietest;
+    envelope->loudest = loudest;
+    /* one block past the end closes a run that reaches it */
+    for (uint32_t b = 0; b <= blocks; b++) {
+        const uint32_t mean = b < blocks ? block_mean(capture, total, b, dc) : 0u;
+
+        /* a block's mean is at most 2 * 1023^2, so this cannot overflow */
+        if (b < blocks && mean > quietest * DECT_MASK_THRESHOLD_RATIO) {
+            first = peak == 0u ? b : first;
+            peak = mean > peak ? mean : peak;
+        } else if (peak != 0u) {
+            if (envelope->runs < DECT_ENVELOPE_RUNS_MAX) {
+                envelope->run[envelope->runs] = (dect_run_t){first, b - first, peak};
+            }
+            envelope->runs++;
+            peak = 0;
+        }
+    }
+    return envelope->runs > DECT_ENVELOPE_RUNS_MAX ? DECT_E_FULL : DECT_OK;
 }
 
 typedef struct {

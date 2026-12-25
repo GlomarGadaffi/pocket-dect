@@ -270,6 +270,10 @@ against (`NoModem/components/modem/lte_netif/sdkconfig.lte`): 240 MHz, 1 kHz tic
   (`esp_phy_wifi_tx`, `esp_phy_wifi_tx_tone`, `esp_phy_ble_tx`, `esp_phy_bt_tx_tone`, `esp_phy_tx_contin_en`,
   `bt_tx_tone`, `tx_contin_en`;
   [`esp_phy_cert_test.h`](https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_phy/include/esp_phy_cert_test.h)),
+  on librftest's own transmit functions, which firmware code can call without those wrappers (`wifiscwout`,
+  `wifitxout`, `wifitxout_func`, `esp_tx_func`, `esp_tx_func_org`, `WifiTxStart`, `tx_a_frame`, `tx_data_frame`,
+  `test_tx_frame`, `trig_tx_frame`, `tx_cont_cfg`, `force_txtone`, `force_ble_tx_gain`, `test_txtone_pwr`,
+  `get_rx_tone_pwr`; read with `nm` from the esp32s3 `librftest.a` of ESP-IDF 6.0.2, the 6.1.1 library not read),
   and also fails if `esp_sdr_rx_capture_span_at` is absent (so an empty symbol list cannot
   pass). It is a list of names, tested on the host against made-up symbol lists (`host/tests/check_no_tx.cmake`).
   Whether a vendor object drags in `force_tx_gain` is unknown until the first link.
@@ -288,7 +292,7 @@ Expected values come from the specification, from bytes captured from a real bas
 | tracker | confirm needs 2; duplicate across carriers keeps the stronger; QT before and after its NT associates; a QT never goes to a base last heard on another carrier; full table behaves as stated; 10^6 random observations stay in bounds |
 | phy | gates P1 to P9 below, using its own minimal modulator so it does not wait for synth |
 | sched | every packet position (steps of 16 samples over a frame) lies in a capture window; for k = 1..20 all 64 phase/frame pairs within 64 captures; 10 ppm correction moves a start by 24 cycles per frame; time conversion round trips |
-| mask | every sample outside the stated windows is zero; a capture starting mid-packet opens no window there; noise only gives no window; a long steady carrier gives at most one; an undecoded packet keeps nothing from 1333 samples after its first sample |
+| mask | every sample outside the stated windows is zero; a capture starting mid-packet opens no window there; noise only gives no window; a long steady carrier gives at most one; an undecoded packet keeps nothing from 1333 samples after its first sample. Envelope: DC (40, -40) with a packet of amplitude 20, 30 or 40 gives one run; noise with DC gives none |
 | g726 | ITU-T test sequences if they can be obtained legally, else bit comparison against an independent implementation's output, labelled as such; G.711 anchors `0xFF`=0, `0x80`=32124, `0x00`=-32124 |
 
 Phy gates (amplitude 100 LSB, noise from `sigma = a * sqrt(13.889 / (2 * 10^(EbN0/10)))`, random timing phase):
@@ -318,12 +322,18 @@ A test that fails a gate reports the measured number. A gate is not loosened wit
 | G2 | end to end on the host (`dect_e2e_test.c`): synth renders a base (NT every frame on slot 2, carrier index 3; QT static with SN 2, CN 26 in frame 8 of 16) and a handset on slot 14, at 20 dB; 64 captures taken at `dect_sched` times; phy, then tracker | exactly one base, confirmed, RFPI `00 4E B4 BD 50`, static info SN 2 CN 26, anchor within 16 ticks of truth | receive chain not proven |
 | F1 | firmware in CI | builds on IDF 6.1.1, no_tx check and `radio_guard.ld` asserts pass | not flashable |
 | B0 | on the board, radio untouched: `selftest` | RFPI printed; under 100 ms per span equivalent | optimise or cut carriers |
-| B1 | base close, eco mode off, a handset call up: `envelope` | bursts repeating every 10 ms that vanish when the base is unplugged, at some gain and filter setting | **no-go for the project**: the S3 does not hear this band |
+| B1 | base close, eco mode off, a handset call up: `envelope` | bursts repeating every 10 ms that vanish when the base is unplugged, at some gain and filter setting | go on to B2 all the same: an empty `envelope` alone decides nothing. **No-go for the project** (the S3 does not hear this band) only if `scan` also finds no CRC-good packet at any gain and filter setting |
 | B2 | `scan` | the same RFPI, CRC good, at least twice in 10 s, gone when the base is unplugged; CN equals 23 + carrier index; `inverted_spectrum` = 0 | export masked I/Q and debug on the host; if inverted, swap I and Q in the phy input |
 | B3 | range | RFPI within 10 s at 5 m through one wall | usable only at short range: say so in the README |
 | B4 | crystal and temperature | offset stays within 100 kHz from cold to warm | add calibration |
 
 B1 to B4 are receive only and need the owner and hardware; no agent touches a board.
+
+`envelope` needs more signal than `scan`, because it detects power over the whole 16 MHz: a block (10 us) must reach
+4 times the quietest one, both measured about the capture's mean so that LO leakage does not count. Simulated (one
+base packet of amplitude 100 per capture, white noise, 100 captures per step, a scratch harness that is not in the
+repository): it showed the packet in 0 of 100 captures at 13 dB Eb/N0, 45 at 14 dB and 100 at 15 dB, while the
+demodulator read it in 61 at 10 dB and 96 at 13 dB. Real noise and interference on the board are unknown.
 
 ## 11. Gates before any voice work (outside this repo's current plan)
 

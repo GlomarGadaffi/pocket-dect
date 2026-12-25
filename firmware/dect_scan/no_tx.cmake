@@ -23,6 +23,13 @@ string(REGEX MATCHALL
        " [TtWw] (esp_phy_(wifi|ble|bt)_[a-z0-9_]*tx[a-z0-9_]*|esp_phy_tx_[a-z0-9_]*|bt_tx_tone|tx_contin_en)([.][^\r\n]*)?[\r\n]"
        cert "${syms}\n")
 list(APPEND tx ${cert})
+# librftest's own transmit functions, which those wrappers call and firmware code can also call directly. Read with
+# nm from the esp32s3 librftest.a of ESP-IDF 6.0.2; the 6.1.1 library has not been read. The last two emit a tone.
+# Whole names again: force_txon_mode and stop_tx_tone are on the receive path and must not be here.
+string(REGEX MATCHALL
+       " [TtWw] (wifiscwout|wifitxout|wifitxout_func|esp_tx_func|esp_tx_func_org|WifiTxStart|tx_a_frame|tx_data_frame|test_tx_frame|trig_tx_frame|tx_cont_cfg|force_txtone|force_ble_tx_gain|test_txtone_pwr|get_rx_tone_pwr)([.][^\r\n]*)?[\r\n]"
+       rftest "${syms}\n")
+list(APPEND tx ${rftest})
 if(tx)
   message(FATAL_ERROR "no_tx: transmit code linked into a receive-only image:${tx}")
 endif()

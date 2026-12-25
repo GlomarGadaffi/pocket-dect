@@ -42,6 +42,31 @@ typedef struct {
  * last block. */
 dect_status_t dect_mask_block_power(const dect_capture_t *capture, uint32_t block, uint32_t *power);
 
+#define DECT_ENVELOPE_RUNS_MAX 16u
+
+typedef struct {
+    uint32_t first_block;
+    uint32_t blocks;
+    uint32_t peak; /* the loudest block of the run */
+} dect_run_t;
+
+typedef struct {
+    uint32_t quietest; /* over all blocks of the capture */
+    uint32_t loudest;
+    uint32_t runs; /* all that were found; run[] holds the first DECT_ENVELOPE_RUNS_MAX */
+    dect_run_t run[DECT_ENVELOPE_RUNS_MAX];
+} dect_envelope_t;
+
+/*
+ * Where the energy is in a capture: the runs of blocks whose power exceeds DECT_MASK_THRESHOLD_RATIO times
+ * the quietest block's. All powers here are taken about the mean of I and Q over the whole capture, so that
+ * LO leakage does not hide a packet. Carries no modulation content.
+ * This is a power detector over the whole 16 MHz, so it needs more signal than the demodulator does: no run
+ * does not mean that no packet can be decoded.
+ * DECT_E_FULL: more runs than run[] holds. DECT_E_ARG: NULL or a malformed capture; nothing is written.
+ */
+dect_status_t dect_mask_envelope(const dect_capture_t *capture, dect_envelope_t *envelope);
+
 /*
  * Build the keep-windows, sorted and non-overlapping.
  * For each burst: the sync window above, clipped to the capture.

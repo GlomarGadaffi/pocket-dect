@@ -14,12 +14,16 @@ set(rx "42000000 T esp_sdr_rx_capture_span_at\n")
 # the receive path; the others only look like the banned names.
 set(innocent esp_phy_wifi_rx esp_phy_ble_rx esp_phy_get_rx_result esp_phy_reduce_tx_power
              esp_phy_test_start_stop force_rx_gain force_txon_mode stop_tx_tone bt_bb_get_tx_pwr_table
-             my_tx_contin_enable)
+             my_tx_contin_enable phy_stop_tx_tone my_wifitxout tx_a_frame_count)
 set(banned esp_phy_wifi_tx esp_phy_wifi_tx_tone esp_phy_ble_tx esp_phy_bt_tx_tone esp_phy_tx_contin_en
            bt_tx_tone tx_contin_en
            esp_phy_wifi_tx.constprop.0 tx_contin_en.part.0
            esp_sdr_tx_frame esp_sdr_dac_begin force_tx_gain esp_wifi_80211_tx esp_wifi_start
-           esp_bt_controller_init)
+           esp_bt_controller_init
+           # librftest's own functions, which the esp_phy_* wrappers call
+           wifiscwout wifitxout wifitxout_func esp_tx_func esp_tx_func_org WifiTxStart tx_a_frame tx_data_frame
+           test_tx_frame trig_tx_frame tx_cont_cfg force_txtone force_ble_tx_gain test_txtone_pwr get_rx_tone_pwr
+           wifitxout_func.isra.0)
 
 set(failures 0)
 

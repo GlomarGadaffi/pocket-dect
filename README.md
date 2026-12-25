@@ -80,7 +80,8 @@ Decode a capture, and regenerate the simulated results:
     idf.py -C firmware/dect_scan set-target esp32s3 build       # ESP-IDF 6.1.1
 
 Commands and limits are in [`firmware/dect_scan/README.md`](firmware/dect_scan/README.md). The first things to try on
-a board, in order, are gates B0 to B2 of the architecture: `selftest`, `envelope` next to the base, then `scan`.
+a board, in order, are gates B0 to B2 of the architecture: `selftest`, `envelope` next to the base, then `scan`. Run
+`scan` even if `envelope` shows nothing: `envelope` needs more signal.
 
 ## Layout
 
@@ -95,7 +96,8 @@ a board, in order, are gates B0 to B2 of the architecture: `selftest`, `envelope
 
 ## Limits
 
-- **Receive only.** The firmware build fails if a transmit entry point is linked (`firmware/dect_scan/no_tx.cmake`).
+- **Receive only.** The firmware build fails if one of the transmit entry points listed in
+  `firmware/dect_scan/no_tx.cmake` is linked. The list is by name, so it covers only what is on it.
   That is not the same as "never radiates": Espressif's closed PHY library is linked, including a function that forces
   the transmitter on, and its calibration may emit RF.
 - **No voice.** Only the sync and A fields are used; the voice (B) field is never decoded. Of the A field only identity

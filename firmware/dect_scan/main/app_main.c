@@ -41,7 +41,6 @@
 #define FAILURES_MAX 20u      /* consecutive failed captures before a command gives up */
 #define WATCH_MARGIN_TICKS 1000u /* start a watch capture 62 us before the packet */
 #define EXPORT_TRIES 32u
-#define ENVELOPE_RUNS_MAX 16u
 #define ANNOUNCED_MAX DECT_TRACKER_BASES_MAX
 /* The selftest input: the embedded packet and then silence, this long, repeated. The phy reports one packet per
  * carrier per packet time (about 5900 samples), so copies cannot be closer, as on air. */
@@ -49,7 +48,6 @@
 #define SELFTEST_COPIES 5u
 _Static_assert(DECT_SELFTEST_WORDS <= SELFTEST_STRIDE && SELFTEST_STRIDE <= ESP_SDR_SAMPLES_MAX,
                "the selftest input must fit one radio bank");
-#define SPAN_BLOCKS (DECT_SPAN_SAMPLES / DECT_MASK_BLOCK_SAMPLES)
 #define CYCLES_PER_MS 240000u
 
 static const char *const TAG = "dect_scan";
@@ -452,52 +450,33 @@ static void cmd_watch(int32_t seconds)
     }
 }
 
-/* Where the energy is in one capture, against the 10 ms frame of our clock. Power only: no signal content. */
+/* Where the energy is in one capture, against the 10 ms frame of our clock. Power only: no signal content.
+ * dect_mask_envelope() does the work, so that the host tests cover it. */
 static void print_envelope(const span_result_t *span, uint32_t number)
 {
-    uint32_t power = 0;
-    uint32_t quietest = UINT32_MAX;
-    uint32_t loudest = 0;
-    uint32_t runs = 0;
-    uint32_t run_start = 0;
-    uint32_t run_peak = 0;
+    static dect_envelope_t env; /* one task only */
+    const dect_status_t rc = dect_mask_envelope(&span->capture, &env);
 
-    for (uint32_t b = 0; b < SPAN_BLOCKS; b++) {
-        if (dect_mask_block_power(&span->capture, b, &power) != DECT_OK) {
-            return;
-        }
-        quietest = power < quietest ? power : quietest;
-        loudest = power > loudest ? power : loudest;
+    if (rc != DECT_OK && rc != DECT_E_FULL) {
+        console_printf("span %" PRIu32 ": no envelope (%d)\n", number, (int)rc);
+        return;
     }
-    console_printf("span %" PRIu32 ": quietest %" PRIu32 " loudest %" PRIu32 " LSB^2\n", number, quietest,
-                   loudest);
-    /* one block past the end closes a run that reaches it */
-    for (uint32_t b = 0; b <= SPAN_BLOCKS; b++) {
-        power = 0;
-        if (b < SPAN_BLOCKS && dect_mask_block_power(&span->capture, b, &power) != DECT_OK) {
-            return;
-        }
-        if (b < SPAN_BLOCKS && power > quietest * DECT_MASK_THRESHOLD_RATIO) {
-            run_start = run_peak == 0u ? b : run_start;
-            run_peak = power > run_peak ? power : run_peak;
-        } else if (run_peak != 0u) {
-            uint64_t ticks = 0;
+    console_printf("span %" PRIu32 ": quietest %" PRIu32 " loudest %" PRIu32 " LSB^2\n", number, env.quietest,
+                   env.loudest);
+    for (uint32_t i = 0; i < env.runs && i < DECT_ENVELOPE_RUNS_MAX; i++) {
+        const dect_run_t *run = &env.run[i];
+        uint64_t ticks = 0;
 
-            if (runs < ENVELOPE_RUNS_MAX &&
-                dect_sched_time(&s_sched, span->t0, (int32_t)(run_start * DECT_MASK_BLOCK_SAMPLES),
-                                &ticks) == DECT_OK) {
-                const uint32_t in_frame = (uint32_t)(ticks % DECT_FRAME_TICKS);
+        if (dect_sched_time(&s_sched, span->t0, (int32_t)(run->first_block * DECT_MASK_BLOCK_SAMPLES),
+                            &ticks) == DECT_OK) {
+            const uint32_t in_frame = (uint32_t)(ticks % DECT_FRAME_TICKS);
 
-                console_printf("  at frame+%5" PRIu32 " us  %4" PRIu32 " us long  peak %" PRIu32 "\n",
-                               in_frame / 16u,
-                               (b - run_start) * (DECT_MASK_BLOCK_SAMPLES / 16u), run_peak);
-            }
-            runs++;
-            run_peak = 0;
+            console_printf("  at frame+%5" PRIu32 " us  %4" PRIu32 " us long  peak %" PRIu32 "\n", in_frame / 16u,
+                           run->blocks * (DECT_MASK_BLOCK_SAMPLES / 16u), run->peak);
         }
     }
-    if (runs > ENVELOPE_RUNS_MAX) {
-        console_printf("  and %" PRIu32 " more\n", runs - ENVELOPE_RUNS_MAX);
+    if (env.runs > DECT_ENVELOPE_RUNS_MAX) {
+        console_printf("  and %" PRIu32 " more\n", env.runs - DECT_ENVELOPE_RUNS_MAX);
     }
 }
 
