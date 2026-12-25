@@ -25,7 +25,7 @@ static StaticSemaphore_t s_lock_storage;
 static bool s_host_gone;
 static uint32_t s_dropped;
 
-bool console_init(void)
+bool dect_console_init(void)
 {
     s_lock = xSemaphoreCreateMutexStatic(&s_lock_storage);
     return s_lock != NULL;
@@ -81,7 +81,7 @@ static bool write_locked(const char *text, size_t len)
     return ok;
 }
 
-bool console_write(const char *text, size_t len)
+bool dect_console_write(const char *text, size_t len)
 {
     bool ok;
 
@@ -93,7 +93,7 @@ bool console_write(const char *text, size_t len)
     return ok;
 }
 
-int console_vprintf(const char *fmt, va_list ap)
+int dect_console_vprintf(const char *fmt, va_list ap)
 {
     static char line[CONSOLE_LINE_MAX]; /* guarded by s_lock */
     int n;
@@ -109,23 +109,23 @@ int console_vprintf(const char *fmt, va_list ap)
     return n;
 }
 
-void console_printf(const char *fmt, ...)
+void dect_console_printf(const char *fmt, ...)
 {
     va_list ap;
 
     va_start(ap, fmt);
-    (void)console_vprintf(fmt, ap); /* drops are counted and shown by `stats` */
+    (void)dect_console_vprintf(fmt, ap); /* drops are counted and shown by `stats` */
     va_end(ap);
 }
 
-int console_getc(void)
+int dect_console_getc(void)
 {
     uint8_t byte;
 
     return usb_serial_jtag_ll_read_rxfifo(&byte, 1) == 1 ? (int)byte : -1;
 }
 
-uint32_t console_dropped(void)
+uint32_t dect_console_dropped(void)
 {
     return s_dropped;
 }

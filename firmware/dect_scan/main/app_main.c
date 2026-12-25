@@ -99,7 +99,7 @@ static StaticTask_t s_tcb;
 
 static void print_rfpi_bytes(const uint8_t rfpi[DECT_RFPI_BYTES])
 {
-    console_printf("%02X %02X %02X %02X %02X", rfpi[0], rfpi[1], rfpi[2], rfpi[3], rfpi[4]);
+    dect_console_printf("%02X %02X %02X %02X %02X", rfpi[0], rfpi[1], rfpi[2], rfpi[3], rfpi[4]);
 }
 
 static void print_rfpi_fields(const uint8_t rfpi[DECT_RFPI_BYTES])
@@ -110,40 +110,40 @@ static void print_rfpi_fields(const uint8_t rfpi[DECT_RFPI_BYTES])
     if (dect_mac_decode_rfpi(rfpi, &f) != DECT_OK) {
         return;
     }
-    console_printf("  class %c code 0x%04" PRIx32 " fpn 0x%05" PRIx32 " rpn %u%s\n",
+    dect_console_printf("  class %c code 0x%04" PRIx32 " fpn 0x%05" PRIx32 " rpn %u%s\n",
                    f.arc < 5u ? classes[f.arc] : '?', f.operator_code, f.fpn, (unsigned)f.rpn,
                    f.e != 0u ? " (has a secondary identity list)" : "");
 }
 
 static void print_base(const dect_base_t *b)
 {
-    console_printf("RFPI ");
+    dect_console_printf("RFPI ");
     print_rfpi_bytes(b->rfpi);
-    console_printf("  %s  nt base=%" PRIu32 " handset=%" PRIu32 " qt=%" PRIu32 "\n",
+    dect_console_printf("  %s  nt base=%" PRIu32 " handset=%" PRIu32 " qt=%" PRIu32 "\n",
                    b->confirmed != 0u ? "confirmed" : "seen once", b->nt_from_base, b->nt_from_handset,
                    b->qt_count);
     print_rfpi_fields(b->rfpi);
-    console_printf("  heard on carrier");
+    dect_console_printf("  heard on carrier");
     for (uint32_t i = 0; i < DECT_CARRIERS; i++) {
         if ((b->carrier_mask & (1u << i)) != 0u) {
-            console_printf(" %" PRIu32, i + DECT_CARRIER_NUMBER_BASE);
+            dect_console_printf(" %" PRIu32, i + DECT_CARRIER_NUMBER_BASE);
         }
     }
-    console_printf("  offset %" PRId32 " Hz  power %" PRIu32 " LSB^2\n", b->freq_offset_hz, b->power);
+    dect_console_printf("  offset %" PRId32 " Hz  power %" PRIu32 " LSB^2\n", b->freq_offset_hz, b->power);
     if (b->has_static != 0u) {
         const dect_qt_t *q = &b->static_info;
 
-        console_printf("  static: sn %u sp %u transceivers %u cn %u pscn %u carriers0-9 0x%03x ext %u nr %u\n",
+        dect_console_printf("  static: sn %u sp %u transceivers %u cn %u pscn %u carriers0-9 0x%03x ext %u nr %u\n",
                        (unsigned)q->slot_number, (unsigned)q->start_position, (unsigned)q->transceivers,
                        (unsigned)q->carrier_number, (unsigned)q->scan_carrier, (unsigned)q->carriers_0_9,
                        (unsigned)q->ext_carriers_follow, (unsigned)q->nr);
     }
     if (b->has_ext != 0u) {
-        console_printf("  extended: rf band %u carriers10-32 0x%06" PRIx32 "\n", (unsigned)b->ext_info.rf_band,
+        dect_console_printf("  extended: rf band %u carriers10-32 0x%06" PRIx32 "\n", (unsigned)b->ext_info.rf_band,
                        b->ext_info.carriers_10_32);
     }
     if (b->has_multiframe != 0u) {
-        console_printf("  multiframe %" PRIu32 "\n", b->multiframe);
+        dect_console_printf("  multiframe %" PRIu32 "\n", b->multiframe);
     }
 }
 
@@ -154,10 +154,10 @@ static void print_bases(void)
     static dect_base_t base; /* one task only */
 
     if (dect_tracker_count(&s_tracker, &count) != DECT_OK || dect_tracker_stats(&s_tracker, &st) != DECT_OK) {
-        console_printf("tracker: not available\n");
+        dect_console_printf("tracker: not available\n");
         return;
     }
-    console_printf("%u base(s); packets %" PRIu32 ", R-CRC good %" PRIu32 ", bad %" PRIu32 "\n", (unsigned)count,
+    dect_console_printf("%u base(s); packets %" PRIu32 ", R-CRC good %" PRIu32 ", bad %" PRIu32 "\n", (unsigned)count,
                    st.observations, st.crc_good, st.crc_bad);
     for (size_t i = 0; i < count; i++) {
         if (dect_tracker_get(&s_tracker, i, &base) == DECT_OK) {
@@ -165,7 +165,7 @@ static void print_bases(void)
         }
     }
     if (st.inverted_spectrum != 0u) {
-        console_printf("WARNING: %" PRIu32 " packet(s) pass the R-CRC only inverted: I and Q look swapped\n",
+        dect_console_printf("WARNING: %" PRIu32 " packet(s) pass the R-CRC only inverted: I and Q look swapped\n",
                        st.inverted_spectrum);
     }
 }
@@ -191,9 +191,9 @@ static void announce(void)
         if (!known) {
             memcpy(s_announced[s_announced_count % ANNOUNCED_MAX], base.rfpi, DECT_RFPI_BYTES);
             s_announced_count++;
-            console_printf("base confirmed: RFPI ");
+            dect_console_printf("base confirmed: RFPI ");
             print_rfpi_bytes(base.rfpi);
-            console_printf("\n");
+            dect_console_printf("\n");
         }
     }
 }
@@ -207,7 +207,7 @@ static bool new_timebase(void)
     s_announced_count = 0;
     if (dect_sched_init(&s_sched, sdr_cycles64(), s_ppb) != DECT_OK ||
         dect_tracker_init(&s_tracker) != DECT_OK) {
-        console_printf("internal error: scheduler or tracker did not start\n");
+        dect_console_printf("internal error: scheduler or tracker did not start\n");
         return false;
     }
     return true;
@@ -224,17 +224,17 @@ static bool ensure_radio(void)
     }
     rc = radio_start(s_ppb, s_lpf, s_gain, &vco_warning, &step);
     if (rc != 0) {
-        console_printf("radio: %s failed (%d)\n", step, rc);
+        dect_console_printf("radio: %s failed (%d)\n", step, rc);
         return false;
     }
     if (vco_warning) {
-        console_printf("radio: the PLL is outside its window; it may still lock\n");
+        dect_console_printf("radio: the PLL is outside its window; it may still lock\n");
     }
     if (!new_timebase()) {
         return false;
     }
     s_radio_up = true;
-    console_printf("radio up: LO %" PRIu32 " Hz, filter %d, gain %d, crystal %" PRId32 " ppb\n",
+    dect_console_printf("radio up: LO %" PRIu32 " Hz, filter %d, gain %d, crystal %" PRId32 " ppb\n",
                    (uint32_t)DECT_LO_HZ, s_lpf, s_gain, s_ppb);
     return true;
 }
@@ -354,12 +354,12 @@ static bool watched_span(uint64_t *previous, span_result_t *out)
  * ends the command's own CR LF is still waiting here. */
 static bool stop_requested(void)
 {
-    const int ch = console_getc();
+    const int ch = dect_console_getc();
 
     if (ch < 0 || ch == '\n') {
         return false;
     }
-    for (uint32_t i = 0; i < DRAIN_MAX && console_getc() >= 0; i++) {
+    for (uint32_t i = 0; i < DRAIN_MAX && dect_console_getc() >= 0; i++) {
     }
     return true;
 }
@@ -375,13 +375,13 @@ static void cmd_scan(int32_t seconds)
     if (!ensure_radio()) {
         return;
     }
-    console_printf("scan: %" PRId32 " s, any key stops\n", seconds);
+    dect_console_printf("scan: %" PRId32 " s, any key stops\n", seconds);
     while (esp_timer_get_time() < end && !stop_requested()) {
         if (sweep_span(&span)) {
             failures = 0;
             announce();
         } else if (++failures >= FAILURES_MAX) {
-            console_printf("scan: %u captures failed in a row, giving up (see stats)\n", (unsigned)FAILURES_MAX);
+            dect_console_printf("scan: %u captures failed in a row, giving up (see stats)\n", (unsigned)FAILURES_MAX);
             break;
         }
     }
@@ -399,26 +399,26 @@ static void print_packet(const dect_burst_t *b, uint64_t t0)
         dect_sched_time(&s_sched, t0, b->start_sample, &ticks) != DECT_OK) {
         return;
     }
-    console_printf("t %" PRIu64 " frame+%" PRIu32 " cn %u %s off %" PRId32 " pwr %" PRIu32 " err %u ", ticks,
+    dect_console_printf("t %" PRIu64 " frame+%" PRIu32 " cn %u %s off %" PRId32 " pwr %" PRIu32 " err %u ", ticks,
                    (uint32_t)(ticks % DECT_FRAME_TICKS), (unsigned)(b->carrier + DECT_CARRIER_NUMBER_BASE),
                    b->direction == (uint8_t)DECT_DIR_FP ? "base" : "handset", b->freq_offset_hz, b->power,
                    (unsigned)b->sync_errors);
     if (dect_mac_is_identity(&a, b->direction)) {
-        console_printf("NT ");
+        dect_console_printf("NT ");
         print_rfpi_bytes(a.tail);
     } else if (a.kind == (uint8_t)DECT_TAIL_QT && dect_mac_decode_qt(a.tail, &q) == DECT_OK) {
         if (q.kind == (uint8_t)DECT_QT_STATIC) {
-            console_printf("QT static sn %u cn %u pscn %u", (unsigned)q.slot_number, (unsigned)q.carrier_number,
+            dect_console_printf("QT static sn %u cn %u pscn %u", (unsigned)q.slot_number, (unsigned)q.carrier_number,
                            (unsigned)q.scan_carrier);
         } else if (q.kind == (uint8_t)DECT_QT_MULTIFRAME) {
-            console_printf("QT multiframe %" PRIu32, q.multiframe);
+            dect_console_printf("QT multiframe %" PRIu32, q.multiframe);
         } else {
-            console_printf("QT qh %u", (unsigned)q.qh);
+            dect_console_printf("QT qh %u", (unsigned)q.qh);
         }
     } else {
-        console_printf("other tail (not shown)");
+        dect_console_printf("other tail (not shown)");
     }
-    console_printf("\n");
+    dect_console_printf("\n");
 }
 
 static void cmd_watch(int32_t seconds)
@@ -429,16 +429,16 @@ static void cmd_watch(int32_t seconds)
     span_result_t span;
 
     if (!s_radio_up || !s_watch_known) {
-        console_printf("watch: no base heard yet; run scan first\n");
+        dect_console_printf("watch: no base heard yet; run scan first\n");
         return;
     }
-    console_printf("watch: RFPI ");
+    dect_console_printf("watch: RFPI ");
     print_rfpi_bytes(s_watch_rfpi);
-    console_printf(", %" PRId32 " s, any key stops\n", seconds);
+    dect_console_printf(", %" PRId32 " s, any key stops\n", seconds);
     while (esp_timer_get_time() < end && !stop_requested()) {
         if (!watched_span(&previous, &span)) {
             if (++failures >= FAILURES_MAX) {
-                console_printf("watch: %u captures failed in a row, giving up\n", (unsigned)FAILURES_MAX);
+                dect_console_printf("watch: %u captures failed in a row, giving up\n", (unsigned)FAILURES_MAX);
                 break;
             }
             continue;
@@ -458,10 +458,10 @@ static void print_envelope(const span_result_t *span, uint32_t number)
     const dect_status_t rc = dect_mask_envelope(&span->capture, &env);
 
     if (rc != DECT_OK && rc != DECT_E_FULL) {
-        console_printf("span %" PRIu32 ": no envelope (%d)\n", number, (int)rc);
+        dect_console_printf("span %" PRIu32 ": no envelope (%d)\n", number, (int)rc);
         return;
     }
-    console_printf("span %" PRIu32 ": quietest %" PRIu32 " loudest %" PRIu32 " LSB^2\n", number, env.quietest,
+    dect_console_printf("span %" PRIu32 ": quietest %" PRIu32 " loudest %" PRIu32 " LSB^2\n", number, env.quietest,
                    env.loudest);
     for (uint32_t i = 0; i < env.runs && i < DECT_ENVELOPE_RUNS_MAX; i++) {
         const dect_run_t *run = &env.run[i];
@@ -471,12 +471,12 @@ static void print_envelope(const span_result_t *span, uint32_t number)
                             &ticks) == DECT_OK) {
             const uint32_t in_frame = (uint32_t)(ticks % DECT_FRAME_TICKS);
 
-            console_printf("  at frame+%5" PRIu32 " us  %4" PRIu32 " us long  peak %" PRIu32 "\n", in_frame / 16u,
+            dect_console_printf("  at frame+%5" PRIu32 " us  %4" PRIu32 " us long  peak %" PRIu32 "\n", in_frame / 16u,
                            run->blocks * (DECT_MASK_BLOCK_SAMPLES / 16u), run->peak);
         }
     }
     if (env.runs > DECT_ENVELOPE_RUNS_MAX) {
-        console_printf("  and %" PRIu32 " more\n", env.runs - DECT_ENVELOPE_RUNS_MAX);
+        dect_console_printf("  and %" PRIu32 " more\n", env.runs - DECT_ENVELOPE_RUNS_MAX);
     }
 }
 
@@ -491,7 +491,7 @@ static void cmd_envelope(int32_t spans)
         if (sweep_span(&span)) {
             print_envelope(&span, (uint32_t)i);
         } else {
-            console_printf("span %" PRId32 ": capture failed (see stats)\n", i);
+            dect_console_printf("span %" PRId32 ": capture failed (see stats)\n", i);
         }
     }
 }
@@ -517,7 +517,7 @@ static size_t privacy_windows(const span_result_t *span)
 
 static bool send_line(const char *line)
 {
-    return console_write(line, strlen(line));
+    return dect_console_write(line, strlen(line));
 }
 
 /* The only place raw samples leave the board, and only through dect_mask_read(). */
@@ -533,7 +533,7 @@ static void send_export(const span_result_t *span, size_t windows)
         total += span->capture.seg[s].count;
     }
     if (dect_export_header(line, sizeof(line), total) != DECT_OK) {
-        console_printf("export: failed\n");
+        dect_console_printf("export: failed\n");
         return;
     }
     sent = send_line(line);
@@ -542,12 +542,12 @@ static void send_export(const span_result_t *span, size_t windows)
         const uint32_t count = left < DECT_EXPORT_WORDS_PER_LINE ? left : DECT_EXPORT_WORDS_PER_LINE;
 
         if (dect_mask_read(&span->capture, s_windows, windows, first, count, words) != DECT_OK) {
-            console_printf("export: failed\n");
+            dect_console_printf("export: failed\n");
             return;
         }
         crc = dect_export_crc32_words(crc, words, count);
         if (dect_export_data(line, sizeof(line), first, words, count) != DECT_OK) {
-            console_printf("export: failed\n");
+            dect_console_printf("export: failed\n");
             return;
         }
         if (line[0] != '\0') {
@@ -555,12 +555,12 @@ static void send_export(const span_result_t *span, size_t windows)
         }
     }
     if (dect_export_end(line, sizeof(line), crc) != DECT_OK) {
-        console_printf("export: failed\n");
+        dect_console_printf("export: failed\n");
         return;
     }
     sent = send_line(line) && sent;
     if (!sent) {
-        console_printf("export: bytes were dropped; the CRC check on the host will fail\n");
+        dect_console_printf("export: bytes were dropped; the CRC check on the host will fail\n");
     }
 }
 
@@ -585,7 +585,7 @@ static void cmd_export(void)
             return;
         }
     }
-    console_printf("export: nothing above the noise was captured\n");
+    dect_console_printf("export: nothing above the noise was captured\n");
 }
 
 /* Process the embedded packet, without touching the radio. */
@@ -615,7 +615,7 @@ static void cmd_selftest(void)
     rc = dect_phy_process(&s_phy, &capture, s_bursts, BURSTS_MAX, &count);
     cycles = sdr_cycles32() - start;
     if (rc != DECT_OK) {
-        console_printf("selftest: FAIL, phy returned %d\n", (int)rc);
+        dect_console_printf("selftest: FAIL, phy returned %d\n", (int)rc);
         return;
     }
     for (size_t i = 0; i < count && i < BURSTS_MAX; i++) {
@@ -625,12 +625,12 @@ static void cmd_selftest(void)
             matches++;
         }
     }
-    console_printf("selftest: %s, %" PRIu32 " of %u packets decoded, RFPI ",
+    dect_console_printf("selftest: %s, %" PRIu32 " of %u packets decoded, RFPI ",
                    matches == SELFTEST_COPIES ? "PASS" : "FAIL", matches, (unsigned)SELFTEST_COPIES);
     print_rfpi_bytes(rfpi);
-    console_printf("\n");
+    dect_console_printf("\n");
     print_rfpi_fields(rfpi);
-    console_printf("selftest: %" PRIu32 " cycles for %u samples; one %u-sample span would take about %" PRIu32
+    dect_console_printf("selftest: %" PRIu32 " cycles for %u samples; one %u-sample span would take about %" PRIu32
                    " ms (limit 100)\n",
                    cycles, (unsigned)(SELFTEST_COPIES * SELFTEST_STRIDE), (unsigned)DECT_SPAN_SAMPLES,
                    (uint32_t)((uint64_t)cycles * DECT_SPAN_SAMPLES / (SELFTEST_COPIES * SELFTEST_STRIDE) /
@@ -645,25 +645,25 @@ static void cmd_xtal(const dect_cmd_t *cmd)
     if (cmd->id == DECT_CMD_XTAL_SHOW) {
         err = crystal_load(&stored);
         if (err == ESP_OK) {
-            console_printf("xtal: stored %" PRId32 " ppb, in use %" PRId32 " ppb\n", stored, s_ppb);
+            dect_console_printf("xtal: stored %" PRId32 " ppb, in use %" PRId32 " ppb\n", stored, s_ppb);
         } else {
-            console_printf("xtal: nothing stored (%s), in use %" PRId32 " ppb\n", esp_err_to_name(err), s_ppb);
+            dect_console_printf("xtal: nothing stored (%s), in use %" PRId32 " ppb\n", esp_err_to_name(err), s_ppb);
         }
         return;
     }
     s_ppb = cmd->id == DECT_CMD_XTAL_SET ? cmd->value : 0;
     err = cmd->id == DECT_CMD_XTAL_SET ? crystal_store(s_ppb) : crystal_clear();
-    console_printf("xtal: %" PRId32 " ppb in use, %s\n", s_ppb,
+    dect_console_printf("xtal: %" PRId32 " ppb in use, %s\n", s_ppb,
                    err == ESP_OK ? (cmd->id == DECT_CMD_XTAL_SET ? "stored" : "stored value cleared")
                                  : "NVS write failed");
     if (s_radio_up) {
         const int rc = radio_set_ppb(s_ppb);
 
         if (rc != 0) {
-            console_printf("xtal: the radio did not retune (%d)\n", rc);
+            dect_console_printf("xtal: the radio did not retune (%d)\n", rc);
         }
         if (new_timebase()) {
-            console_printf("xtal: the list of bases was cleared\n");
+            dect_console_printf("xtal: the list of bases was cleared\n");
         } else {
             s_radio_up = false;
         }
@@ -685,23 +685,23 @@ static void cmd_setting(const dect_cmd_t *cmd)
             s_lpf = (int)cmd->value;
         }
     }
-    console_printf("%s %" PRId32 ": %s (%d)\n", gain ? "gain" : "lpf", cmd->value,
+    dect_console_printf("%s %" PRId32 ": %s (%d)\n", gain ? "gain" : "lpf", cmd->value,
                    rc == 0 ? "ok" : "refused by the radio", rc);
 }
 
 static void cmd_stats(void)
 {
-    console_printf("captures %" PRIu32 ", failed: seam %" PRIu32 " timeout %" PRIu32 " other %" PRIu32 "\n",
+    dect_console_printf("captures %" PRIu32 ", failed: seam %" PRIu32 " timeout %" PRIu32 " other %" PRIu32 "\n",
                    s_stats.spans, s_stats.capture_eio, s_stats.capture_timeout, s_stats.capture_other);
-    console_printf("phy errors %" PRIu32 " full %" PRIu32 ", scheduler errors %" PRIu32 ", tracker errors %" PRIu32
+    dect_console_printf("phy errors %" PRIu32 " full %" PRIu32 ", scheduler errors %" PRIu32 ", tracker errors %" PRIu32
                    "\n",
                    s_stats.phy_errors, s_stats.phy_full, s_stats.sched_errors, s_stats.tracker_errors);
-    console_printf("processing per capture: last %" PRIu32 " us, worst %" PRIu32 " us\n",
+    dect_console_printf("processing per capture: last %" PRIu32 " us, worst %" PRIu32 " us\n",
                    sdr_cycles_to_us(s_stats.last_cycles), sdr_cycles_to_us(s_stats.max_cycles));
-    console_printf("heap free %u (lowest %u), stack never used %u bytes, console bytes dropped %" PRIu32 "\n",
+    dect_console_printf("heap free %u (lowest %u), stack never used %u bytes, console bytes dropped %" PRIu32 "\n",
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-                   (unsigned)uxTaskGetStackHighWaterMark(NULL), console_dropped());
+                   (unsigned)uxTaskGetStackHighWaterMark(NULL), dect_console_dropped());
     if (s_radio_up) {
         print_bases();
     }
@@ -709,7 +709,7 @@ static void cmd_stats(void)
 
 static void cmd_help(void)
 {
-    console_printf("selftest | scan [s] | watch [s] | envelope [spans] | export\n"
+    dect_console_printf("selftest | scan [s] | watch [s] | envelope [spans] | export\n"
                    "xtal [set <ppb> | clear] | gain <-1..82> | lpf <-1..63> | stats\n");
 }
 
@@ -754,11 +754,11 @@ static void run(const char *line)
         cmd_stats();
         break;
     case DECT_CMD_BAD_ARG:
-        console_printf("bad argument; try help\n");
+        dect_console_printf("bad argument; try help\n");
         break;
     case DECT_CMD_UNKNOWN:
     default:
-        console_printf("unknown command; try help\n");
+        dect_console_printf("unknown command; try help\n");
         break;
     }
 }
@@ -772,20 +772,20 @@ static void app_task(void *arg)
     esp_err_t err;
 
     (void)arg;
-    console_printf("dect_scan: receive-only DECT 6.0 identity scanner\n");
+    dect_console_printf("dect_scan: receive-only DECT 6.0 identity scanner\n");
     err = crystal_init();
     if (err == ESP_OK) {
         err = crystal_load(&s_ppb);
     }
-    console_printf("crystal: %" PRId32 " ppb (%s)\n", s_ppb, err == ESP_OK ? "stored" : esp_err_to_name(err));
+    dect_console_printf("crystal: %" PRId32 " ppb (%s)\n", s_ppb, err == ESP_OK ? "stored" : esp_err_to_name(err));
     if (dect_phy_init(&s_phy, &config) != DECT_OK) {
         ESP_LOGE(TAG, "phy did not start");
         vTaskSuspend(NULL);
     }
     cmd_help();
-    console_printf("dect> ");
+    dect_console_printf("dect> ");
     for (;;) {
-        const int ch = console_getc();
+        const int ch = dect_console_getc();
 
         if (ch < 0) {
             vTaskDelay(pdMS_TO_TICKS(10));
@@ -798,19 +798,19 @@ static void app_task(void *arg)
         after_cr = ch == '\r';
         if (ch == '\r' || ch == '\n') {
             typed[len] = '\0';
-            console_printf("\n");
+            dect_console_printf("\n");
             run(typed);
             len = 0;
-            console_printf("dect> ");
+            dect_console_printf("dect> ");
         } else if (ch == '\b' || ch == 0x7F) {
             if (len > 0u) {
                 len--;
-                console_printf("\b \b");
+                dect_console_printf("\b \b");
             }
         } else if (ch >= 0x20 && ch < 0x7F && len < TYPED_MAX - 1u) {
             typed[len] = (char)ch;
             len++;
-            console_printf("%c", ch);
+            dect_console_printf("%c", ch);
         }
     }
 }
@@ -823,11 +823,11 @@ void app_main(void)
         ESP_LOGE(TAG, "sdr_os: %s", esp_err_to_name(err));
         return;
     }
-    if (!console_init()) {
+    if (!dect_console_init()) {
         ESP_LOGE(TAG, "console did not start");
         return;
     }
-    (void)esp_log_set_vprintf(console_vprintf); /* returns the previous writer */
+    (void)esp_log_set_vprintf(dect_console_vprintf); /* returns the previous writer */
     if (xTaskCreateStaticPinnedToCore(app_task, "dect", APP_STACK_BYTES, NULL, APP_PRIORITY, s_stack, &s_tcb,
                                       APP_CORE) == NULL) {
         ESP_LOGE(TAG, "task did not start");
