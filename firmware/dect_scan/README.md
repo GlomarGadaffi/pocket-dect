@@ -2,7 +2,7 @@
 
 Receive-only DECT 6.0 identity scanner for a bare ESP32-S3, for the owner's own base and handsets.
 
-**State: not compiled with ESP-IDF and never run on a board.** The portable parts are tested on the host
+**State: builds with ESP-IDF 6.1.1 in CI, never run on a board.** The portable parts are tested on the host
 (`tools\hosttest.cmd`). Stack size and memory use are unmeasured. Processing time is estimated at about 108 ms per
 capture, over the 100 ms limit of `docs/ARCHITECTURE.md` gate B0: measure it with `selftest` and `stats`.
 

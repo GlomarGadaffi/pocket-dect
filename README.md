@@ -7,12 +7,12 @@ The long-term aim is off-the-shelf cordless handsets registering to a
 pocket-dial SIP PBX with the S3 as the base station. Nothing here
 does that, and nothing here transmits.
 
-**State: the receive chain works on a PC against simulated signals. The firmware has never been compiled with
-ESP-IDF and has never run on a board. It is not known whether the ESP32-S3 can hear this band at all.**
+**State: the receive chain works on a PC against simulated signals. The firmware builds with
+ESP-IDF 6.1.1 in CI but has never run on a board. It is not known whether the ESP32-S3 can hear this band at all.**
 
 ## Proven, on a PC only
 
-Built with MSVC, against signals from a generator that was written from the ETSI specifications without reading the
+Built with MSVC and GCC, against signals from a generator that was written from the ETSI specifications without reading the
 receiver (`host/synth/`):
 
 - Five unsynchronised bases, one per carrier, each found with the right RFPI, slot, carrier number and frame position,
@@ -29,7 +29,6 @@ receiver (`host/synth/`):
 
 - Anything on hardware: reception at 1.9 GHz through a 2.4 GHz front end, the analog filter, images, clipping,
   capture timing, console, flash settings.
-- That the firmware compiles. CI builds it with ESP-IDF 6.1.1; that workflow has not run yet.
 - The CRC against a transmitter. No R-CRC taken off the air was available.
 - Processing time. The estimate is about 108 ms per 2.88 ms capture, **over the 100 ms limit** set in
   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Stack and memory use are unmeasured.
@@ -59,7 +58,7 @@ Windows, from Git Bash at the repo root (Visual Studio 2022 Build Tools, CMake, 
 
     cmd //c "tools\\hosttest.cmd build-host"
 
-Linux (gcc, CMake; this is what CI does, and it has not run yet):
+Linux (gcc, CMake; this is what CI does):
 
     cmake -S host -B build-host && cmake --build build-host && ctest --test-dir build-host --output-on-failure
 
