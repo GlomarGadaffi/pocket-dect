@@ -72,8 +72,10 @@ For pocket-dial today, a certified DECT base that speaks SIP is the practical ro
 7. **Coverage** only needs the S and A fields (96 symbols, 83 us), not a whole P32 packet (368 us), because the B
    field is never used.
 8. **Licence.** `esp_sdr` requires `sdr_os` (`NoModem/components/common/esp_sdr/CMakeLists.txt:5`), which is
-   AGPL. We write our own GPL `sdr_os` from the calls `esp_sdr` makes, without copying. `board_xtal`, `scan.c`,
-   `lab_shell.c` and `apps/` are not linked either.
+   AGPL. We link our own GPL `sdr_os`, holding what `esp_sdr` calls. The names and signatures are dictated by
+   `esp_sdr` and so are the same as upstream's. A first version followed upstream's header closely and was
+   rewritten; whoever rewrote it had read upstream's files, so it is not a clean-room implementation.
+   `board_xtal`, `scan.c`, `lab_shell.c` and `apps/` are not linked either.
 9. **Continuous capture.** NoModem's API stops at 46080 samples. ESP-SDR's ring capture exists upstream (GPL) and
    is not used by the scanner.
 
@@ -90,7 +92,9 @@ LO at 1924.128 MHz, 16 MS/s complex. `esp_sdr_set_freq(1924)` with `esp_sdr_fofs
 | 3 | 26 | 1926.720 | +2592 | index 0 |
 | 4 | 27 | 1928.448 | +4320 | no carrier |
 
-No carrier sits on the DC offset. Signals near 1940.128 MHz (US PCS downlink) fold onto the centre in the 16 MS/s
+No carrier sits on the DC offset. At 864 kHz from it, though, the channel filters reject DC (LO leakage) by only
+about 10 dB [calc, from `components/dect_phy/gen_tables.py`], so `dect_phy` subtracts each capture's mean of I and Q
+before mixing, and the energy windows of the export mask take block power about that mean. Signals near 1940.128 MHz (US PCS downlink) fold onto the centre in the 16 MS/s
 mode; the analog filter's rejection there is unmeasured.
 
 ## 5. Budgets
@@ -119,6 +123,8 @@ A count of the operations in `components/dect_phy/src/dect_phy.c` times assumed 
 | Discriminator | 5.3 M |
 | Sync search | 4.6 M |
 | Total | 26.0 M, about 108 ms at 240 MHz |
+
+The total leaves out the one pass that takes the capture's mean: at an assumed 8 cycles a sample, about 2 ms more.
 
 Gate: at most 100 ms per span on the board, else process fewer carriers per capture. **The estimate is over the
 gate.** The options are SIMD for the filter, fewer carriers per capture, or a longer gate (the scheduler accepts any
@@ -245,7 +251,8 @@ against (`NoModem/components/modem/lte_netif/sdkconfig.lte`): 240 MHz, 1 kHz tic
   is picked up. Write flash only while the radio is idle.
 - **Console:** `selftest`, `scan [seconds]`, `watch`, `envelope`, `export`, `xtal [set <ppb> | clear]`,
   `gain <n>`, `lpf <code>`, `stats`. `selftest` runs phy and mac on an embedded synthetic burst (A field
-  `6E 00 4E B4 BD 50 8A 9E`, made by a script that does not use the receiver) and prints cycle counts.
+  `6E 00 4E B4 BD 50 8A 9E`, made by a script that does not use the receiver) in low-level pseudo-random noise,
+  because `dect_phy` takes a shortcut on exact zero samples, and prints cycle counts.
 - **Export** is text, so that dropped bytes are visible:
   `DECTIQ1 rate=16000000 lo_hz=1924128000 count=<n>`, then lines `D <first sample> <up to 16 words as 8 hex digits>`
   (all-zero lines may be omitted), then `END crc32=<CRC-32 of all count words, little-endian>`. Words come only
@@ -259,8 +266,13 @@ against (`NoModem/components/modem/lte_netif/sdkconfig.lte`): 240 MHz, 1 kHz tic
   was (read from `esp_sdr_rx_span.c`, not observed). `main/capture_clip.h` cuts it to 46080.
 - **No transmit:** a post-link check in the style of `NoModem/apps/cell_scan/no_tx.cmake`. It fails on any symbol
   starting `esp_sdr_tx_`, `esp_sdr_dac_`, `force_tx_gain`, `esp_wifi_80211_tx`, `esp_wifi_start` or
-  `esp_bt_controller_`, and also fails if `esp_sdr_rx_capture_span_at` is absent (so an empty symbol list cannot
-  pass). Whether a vendor object drags in `force_tx_gain` is unknown until the first link.
+  `esp_bt_controller_`, on the RF certification transmit functions that `CONFIG_ESP_PHY_ENABLE_CERT_TEST` links
+  (`esp_phy_wifi_tx`, `esp_phy_wifi_tx_tone`, `esp_phy_ble_tx`, `esp_phy_bt_tx_tone`, `esp_phy_tx_contin_en`,
+  `bt_tx_tone`, `tx_contin_en`;
+  [`esp_phy_cert_test.h`](https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_phy/include/esp_phy_cert_test.h)),
+  and also fails if `esp_sdr_rx_capture_span_at` is absent (so an empty symbol list cannot
+  pass). It is a list of names, tested on the host against made-up symbol lists (`host/tests/check_no_tx.cmake`).
+  Whether a vendor object drags in `force_tx_gain` is unknown until the first link.
 - **What the gate does not prove.** `force_txon_mode` stays linked, and the closed PHY's calibration may emit RF.
   "No transmit code linked" is not "never radiates"; the README must say so.
 
@@ -272,8 +284,8 @@ Expected values come from the specification, from bytes captured from a real bas
 | Test | Passes when |
 |---|---|
 | synth | S field bits are `0xAAAAE98A` (base), `0x55551675` (handset); header `6E`, tail `00 4E B4 BD 50` gives CRC `8A 9E`; packet length 420 (+4 Z, +16 preamble); the spectrum of a rendered packet is centred on each carrier's literal offset; deviation on a run of equal bits within 259 to 403 kHz; measured noise sigma within 5 %; words stay in range; same absolute sample renders identically from two windows |
-| mac | the vectors of section 11; complemented codeword fails; RFPI `00 4E B4 BD 50` is class A, EMC `0x04EB`, FPN `0x097AA`, RPN 0; QT `8E 0A 03 FF 02 07` gives SN 10, CN 2, PSCN 7; 10^6 random A fields: no fault, CRC passes between 1 and 60 times; CT, MT, PT tails come back zero |
-| tracker | confirm needs 2; duplicate across carriers keeps the stronger; QT before and after its NT associates; full table behaves as stated; 10^6 random observations stay in bounds |
+| mac | the vectors of section 11; complemented codeword fails; RFPI `00 4E B4 BD 50` is class A, EMC `0x04EB`, FPN `0x097AA`, RPN 0; QT `8E 0A 03 FF 02 07` gives SN 10, CN 2, PSCN 7; 10^6 random A fields: no fault, CRC passes between 1 and 60 times; CT, MT, PT tails come back zero; TA 010 with BA not 111 is an identity tail, from a base only (EN 300 175-3 table 7.1) |
+| tracker | confirm needs 2; duplicate across carriers keeps the stronger; QT before and after its NT associates; a QT never goes to a base last heard on another carrier; full table behaves as stated; 10^6 random observations stay in bounds |
 | phy | gates P1 to P9 below, using its own minimal modulator so it does not wait for synth |
 | sched | every packet position (steps of 16 samples over a frame) lies in a capture window; for k = 1..20 all 64 phase/frame pairs within 64 captures; 10 ppm correction moves a start by 24 cycles per frame; time conversion round trips |
 | mask | every sample outside the stated windows is zero; a capture starting mid-packet opens no window there; noise only gives no window; a long steady carrier gives at most one; an undecoded packet keeps nothing from 1333 samples after its first sample |
@@ -292,6 +304,8 @@ Phy gates (amplitude 100 LSB, noise from `sigma = a * sqrt(13.889 / (2 * 10^(EbN
 | P7 | 20 dB | start within 8 samples, offset within 20 kHz, power within 2 dB |
 | P8 | the same capture split into 5 segments | identical results |
 | P9 | packet with p0 at least 64 samples in, A field ending at least 64 before the end | reported |
+| DC | 20 dB, DC (40, -40), amplitude 40 and 20, carriers 1 and 2 | at least 99 % |
+| Images | I/Q error up to 3 dB and 10 degrees, or clipping (amplitude 900 and 2000); then I and Q exchanged | `inverted_spectrum` 0; with I and Q exchanged, at least 99 of 100 counted |
 
 A test that fails a gate reports the measured number. A gate is not loosened without saying so here.
 

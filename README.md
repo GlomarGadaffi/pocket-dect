@@ -36,8 +36,9 @@ receiver (`host/synth/`):
 - Sensitivity on the air. The simulation has no filter, multipath or interference, so real figures will be worse.
 
 Known weak spot: a message carrying a base's slot and carrier number has no identity in it. It is matched by its
-place in the frame, so with a crystal error of 40 ppm or more (uncorrected) it is missed or given to the wrong base.
-Identities are still right.
+carrier and its place in the frame, so with a crystal error of 40 ppm or more (uncorrected) it can be missed. No
+simulated row gave it to the wrong base, but two bases sharing a carrier could still be confused. Identities are
+still right.
 
 ## Can it do two-way voice?
 

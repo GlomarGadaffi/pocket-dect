@@ -18,6 +18,7 @@
 #include "../../firmware/dect_scan/main/dect_cmd.c"
 #include "../../firmware/dect_scan/main/dect_export.c"
 #include "../../firmware/dect_scan/main/selftest_burst.h"
+#include "../../firmware/dect_scan/components/sdr_os/include/sdr_cycles.h"
 
 static int failures;
 
@@ -37,6 +38,30 @@ static void expect(const char *line, dect_cmd_id_t id, int32_t value)
     if (cmd.id != id || cmd.value != value) {
         printf("FAIL parse \"%s\": got %d %ld\n", line, (int)cmd.id, (long)cmd.value);
         failures++;
+    }
+}
+
+/* The 64-bit cycle count of sdr_os, against a true 64-bit counter read at steps below 2^32. */
+static void cycle_extension(void)
+{
+    uint64_t truth = 0;
+    uint64_t total = 0;
+    uint32_t x = 0x9E3779B9u;
+
+    CHECK(sdr_cycles_extend(0u, 5u) == 5u);
+    CHECK(sdr_cycles_extend(5u, 5u) == 5u);
+    CHECK(sdr_cycles_extend(0xFFFFFFF0u, 0x10u) == 0x100000010ull);
+    CHECK(sdr_cycles_extend(0x1FFFFFFFFull, 0u) == 0x200000000ull);
+    for (uint32_t n = 0; n < 100000u; n++) {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        truth += x; /* 0 .. 2^32 - 1 cycles since the last read */
+        total = sdr_cycles_extend(total, (uint32_t)truth);
+        if (total != truth) {
+            CHECK(total == truth);
+            return;
+        }
     }
 }
 
@@ -260,6 +285,7 @@ static void clipping(void)
 int main(int argc, char **argv)
 {
     clipping();
+    cycle_extension();
     commands();
     export_text();
     selftest_burst();

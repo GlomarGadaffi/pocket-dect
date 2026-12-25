@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Host tests of the receive PHY: gates P1 to P9 of docs/ARCHITECTURE.md section 9, the header's
- * contract, a sensitivity sweep and an estimate of the work per capture.
+ * Host tests of the receive PHY: gates P1 to P9 of docs/ARCHITECTURE.md section 9, a DC offset on a weak
+ * packet, images and clipping products, the header's contract, a sensitivity sweep and an estimate of the work per capture.
  *
  * The modulator below is the test's own and is deliberately minimal. Its constants come from the
  * specification as quoted in docs/research/phy-mac-spec.md, never from the receiver:
@@ -19,6 +19,7 @@
 #include <time.h>
 
 #include "dect_phy.h"
+#include "dect_tracker.h"
 
 #define PI 3.14159265358979323846
 #define FS_HZ 16000000.0
@@ -616,6 +617,174 @@ static void gate_p6(void)
     CHECK(r.loud_extras == 0u, "P6: %u ghosts less than 20 dB down", r.loud_extras);
 }
 
+/*
+ * LO leakage as large as the signal, or larger, on the two carriers next to the LO (indices 1 and 2,
+ * +-864 kHz), where the channel filter rejects DC by only about 10 dB.
+ */
+static void gate_dc_weak(void)
+{
+    static const double amp[] = { 40.0, 20.0 };
+    enum { TRIALS = 100 };
+    size_t a;
+    uint32_t c;
+
+    for (a = 0; a < sizeof amp / sizeof amp[0]; a++) {
+        for (c = 1u; c <= 2u; c++) {
+            channel_t ch = { 0.0, 40.0, -40.0, 0.0, 0.0 };
+            uint32_t good = 0;
+            uint32_t n;
+
+            ch.noise_sigma = sigma_for(amp[a], 20.0);
+            for (n = 0; n < TRIALS; n++) {
+                static pkt_t p;
+                size_t count;
+
+                pkt_random(&p, c, rnd32() & 1u, P32_BITS);
+                p.amp = amp[a];
+                p.start = rnd_range(64.0, 700.0);
+                p.freq_hz = rnd_range(-100000.0, 100000.0);
+                p.ppm = rnd_range(-35.0, 35.0);
+                render(&p, 1, &ch, words, 7000);
+                count = phy_run(words, 7000);
+                good += (find_pkt(&p, count) != NULL);
+            }
+            printf("DC (40,-40), amplitude %.0f, carrier %u: %u/%u\n", amp[a], (unsigned)c, good,
+                   (unsigned)TRIALS);
+            CHECK(good >= TRIALS * 99u / 100u, "DC at amplitude %.0f carrier %u: %u of %u", amp[a],
+                  (unsigned)c, good, (unsigned)TRIALS);
+        }
+    }
+}
+
+/* Random B bits and an A field with a random header and tail and a good R-CRC. */
+static void pkt_valid(pkt_t *p, uint32_t carrier, uint32_t dir)
+{
+    uint8_t a[8];
+    uint16_t crc;
+    uint32_t k;
+
+    pkt_random(p, carrier, dir, P32_BITS);
+    for (k = 0; k < 6u; k++) {
+        a[k] = (uint8_t)rnd32();
+    }
+    crc = spec_rcrc(a, 6);
+    a[6] = (uint8_t)(crc >> 8);
+    a[7] = (uint8_t)crc;
+    for (k = 0; k < 64u; k++) {
+        p->bits[32u + k] = (uint8_t)((a[k / 8u] >> (7u - (k % 8u))) & 1u);
+    }
+}
+
+typedef struct {
+    double gain_db;
+    double phase_deg;
+    double amp;
+    uint32_t carrier_first; /* the carrier is drawn from carrier_first .. carrier_first + carriers - 1 */
+    uint32_t carriers;
+    int swapped;            /* non-zero: I and Q exchanged, a real wiring or driver fault */
+} image_row_t;
+
+/* 100 base packets through phy and tracker; returns the tracker's inverted-spectrum count. */
+static uint32_t image_run(const image_row_t *row, uint32_t *decoded)
+{
+    static dect_tracker_t tracker;
+    dect_tracker_stats_t stats;
+    channel_t ch = { 2.0, 0.0, 0.0, 0.0, 0.0 };
+    uint32_t n;
+
+    ch.iq_gain_db = row->gain_db;
+    ch.iq_phase_deg = row->phase_deg;
+    *decoded = 0u;
+    CHECK(dect_tracker_init(&tracker) == DECT_OK, "tracker init");
+    for (n = 0; n < 100u; n++) {
+        static pkt_t p;
+        static dect_obs_t obs[OUT_MAX];
+        size_t count;
+        size_t k;
+
+        pkt_valid(&p, row->carrier_first + rnd32() % row->carriers, DECT_DIR_FP);
+        p.amp = row->amp;
+        p.start = rnd_range(64.0, 700.0);
+        p.freq_hz = rnd_range(-50000.0, 50000.0);
+        render(&p, 1, &ch, words, 7000);
+        if (row->swapped != 0) {
+            for (k = 0; k < 7000u; k++) {
+                words[k] = dect_iq_pack(dect_iq_q(words[k]), dect_iq_i(words[k]));
+            }
+        }
+        count = phy_run(words, 7000);
+        *decoded += (find_pkt(&p, count) != NULL);
+        for (k = 0; k < count; k++) {
+            memset(&obs[k], 0, sizeof obs[k]);
+            obs[k].time_ticks = (uint64_t)n * DECT_FRAME_TICKS + (uint64_t)(out[k].start_sample + 1000);
+            obs[k].power = out[k].power;
+            obs[k].carrier = out[k].carrier;
+            obs[k].direction = out[k].direction;
+            memcpy(obs[k].afield, out[k].afield, 8);
+        }
+        CHECK(dect_tracker_add(&tracker, obs, count) == DECT_OK, "tracker add");
+    }
+    CHECK(dect_tracker_stats(&tracker, &stats) == DECT_OK, "tracker stats");
+    return stats.inverted_spectrum;
+}
+
+/* A correct receiver with poor image rejection, or one that clips, must not look like swapped I and Q. */
+static void gate_images(void)
+{
+    static const double iq[][2] = { { 1.0, 5.0 }, { 2.0, 5.0 }, { 1.0, 10.0 }, { 3.0, 10.0 } };
+    static const double amp[] = { 60.0, 200.0, 450.0 };
+    static const double clipped[] = { 900.0, 2000.0 };
+    image_row_t row;
+    uint32_t decoded;
+    uint32_t inverted;
+    size_t i;
+    size_t a;
+    uint32_t c;
+
+    for (i = 0; i < sizeof iq / sizeof iq[0]; i++) {
+        for (a = 0; a < sizeof amp / sizeof amp[0]; a++) {
+            memset(&row, 0, sizeof row);
+            row.gain_db = iq[i][0];
+            row.phase_deg = iq[i][1];
+            row.amp = amp[a];
+            row.carriers = 4u; /* indices 0..3 have their mirror among the carriers */
+            inverted = image_run(&row, &decoded);
+            printf("image %.0f dB/%.0f deg amp %.0f: decoded %u/100, inverted_spectrum %u\n", row.gain_db,
+                   row.phase_deg, row.amp, decoded, inverted);
+            CHECK(decoded >= 99u, "image row: %u of 100 decoded", decoded);
+            CHECK(inverted == 0u, "image %.0f dB/%.0f deg amp %.0f: inverted_spectrum %u", row.gain_db,
+                  row.phase_deg, row.amp, inverted);
+        }
+    }
+    for (a = 0; a < sizeof clipped / sizeof clipped[0]; a++) {
+        for (c = 1u; c <= 2u; c++) {
+            memset(&row, 0, sizeof row);
+            row.amp = clipped[a];
+            row.carrier_first = c;
+            row.carriers = 1u;
+            inverted = image_run(&row, &decoded);
+            printf("clipped amp %.0f carrier %u: decoded %u/100, inverted_spectrum %u\n", row.amp,
+                   (unsigned)c, decoded, inverted);
+            CHECK(decoded >= 99u, "clipped row: %u of 100 decoded", decoded);
+            CHECK(inverted == 0u, "clipped amp %.0f carrier %u: inverted_spectrum %u", row.amp, (unsigned)c,
+                  inverted);
+        }
+    }
+    /* The counter must still work: exchanged I and Q, with an image as well, is reported every time. */
+    for (i = 0; i < 2; i++) {
+        memset(&row, 0, sizeof row);
+        row.gain_db = (i == 0) ? 0.0 : 2.0;
+        row.phase_deg = (i == 0) ? 0.0 : 5.0;
+        row.amp = 200.0;
+        row.carriers = 4u;
+        row.swapped = 1;
+        inverted = image_run(&row, &decoded);
+        printf("I and Q exchanged, %.0f dB/%.0f deg: inverted_spectrum %u/100\n", row.gain_db, row.phase_deg,
+               inverted);
+        CHECK(inverted >= 99u, "swapped I and Q not reported: %u of 100", inverted);
+    }
+}
+
 /* A span with two packets on each carrier, one straddling every split point below. */
 static size_t make_busy_span(uint32_t *w)
 {
@@ -944,6 +1113,8 @@ int main(void)
     gate_p4();
     gate_p5();
     gate_p6();
+    gate_dc_weak();
+    gate_images();
     gate_p8();
     gate_p9();
     sensitivity_sweep();

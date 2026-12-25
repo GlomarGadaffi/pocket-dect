@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * The firmware's `selftest` input through the real receive chain, laid out as the firmware lays it out: the
- * embedded packet followed by silence, five times over as one capture. Copies must be a packet length apart, as
- * on air. The packet was made without the receiver
+ * The firmware's `selftest` input through the real receive chain, laid out as the firmware lays it out: one
+ * stride from selftest_fill(), five times over as one capture. Copies must be a packet length apart, as
+ * on air. The input has to cost what a real capture costs, so it may hold hardly any exact zero sample: the
+ * discriminator skips its division on those. The packet was made without the receiver
  * (firmware/dect_scan/gen_selftest_burst.py); the RFPI is the architecture's.
  */
 #include <stdio.h>
@@ -12,7 +13,7 @@
 #include "dect_mask.h"
 #include "dect_phy.h"
 
-#include "../../firmware/dect_scan/main/selftest_burst.h"
+#include "../../firmware/dect_scan/main/selftest_fill.h"
 
 #define COPIES 5u
 #define STRIDE 6144u /* as in app_main.c; a P32 packet is 424 symbols, 5889 samples */
@@ -34,7 +35,17 @@ int main(void)
     uint32_t matches = 0;
     int failures = 0;
 
-    memcpy(input, dect_selftest_words, sizeof(dect_selftest_words)); /* the rest stays silent */
+    uint32_t zeros = 0;
+
+    selftest_fill(input, STRIDE);
+    for (uint32_t n = 0; n < STRIDE; n++) {
+        zeros += (dect_iq_i(input[n]) == 0 && dect_iq_q(input[n]) == 0);
+    }
+    printf("exact zero samples: %lu of %u\n", (unsigned long)zeros, (unsigned)STRIDE);
+    if (zeros > STRIDE / 50u) {
+        printf("FAIL: more than 2 %% of the input is exact zeros\n");
+        failures++;
+    }
     memset(&capture, 0, sizeof(capture));
     for (uint32_t s = 0; s < COPIES; s++) {
         capture.seg[s].words = input;

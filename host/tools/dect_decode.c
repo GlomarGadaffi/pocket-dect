@@ -81,7 +81,7 @@ static void print_packet(const dect_burst_t *b, int64_t start)
         return;
     }
     printf("R-CRC good ");
-    if (a.kind == (uint8_t)DECT_TAIL_NT) {
+    if (dect_mac_is_identity(&a, b->direction)) {
         printf("NT RFPI ");
         print_rfpi(a.tail);
     } else if (a.kind == (uint8_t)DECT_TAIL_QT && dect_mac_decode_qt(a.tail, &q) == DECT_OK) {

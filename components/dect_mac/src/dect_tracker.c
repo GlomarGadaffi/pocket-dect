@@ -167,8 +167,9 @@ static void apply_qt(entry_t *e, const pending_t *p)
     }
 }
 
-/* The base whose slot position the QT shares. Among several: same carrier first, then the closest
- * position, then the most recent. NO_BASE if none. */
+/* The base whose latest base NT is on the QT's carrier and shares its slot position: a QT names the
+ * carrier it is sent on (CN, EN 300 175-3 clause 7.2.3.2.10). Among several: the closest position, then
+ * the most recent. NO_BASE if none. */
 static uint32_t match_qt(const state_t *st, const pending_t *p)
 {
     uint32_t best = NO_BASE;
@@ -180,7 +181,8 @@ static uint32_t match_qt(const state_t *st, const pending_t *p)
         uint32_t d;
         int better;
 
-        if (e->pub.nt_from_base == 0u || !recent(p->time_ticks, e->nt_ticks)) {
+        if (e->pub.nt_from_base == 0u || e->nt_carrier != p->carrier ||
+            !recent(p->time_ticks, e->nt_ticks)) {
             continue;
         }
         d = phase_distance(p->time_ticks, e->nt_ticks);
@@ -189,18 +191,10 @@ static uint32_t match_qt(const state_t *st, const pending_t *p)
         }
         if (best == NO_BASE) {
             better = 1;
+        } else if (d != best_distance) {
+            better = (d < best_distance);
         } else {
-            const entry_t *b = &st->base[best];
-            int same = (e->nt_carrier == p->carrier);
-            int best_same = (b->nt_carrier == p->carrier);
-
-            if (same != best_same) {
-                better = same;
-            } else if (d != best_distance) {
-                better = (d < best_distance);
-            } else {
-                better = (e->nt_ticks > b->nt_ticks);
-            }
+            better = (e->nt_ticks > st->base[best].nt_ticks);
         }
         if (better) {
             best = i;
@@ -236,14 +230,15 @@ static void add_qt(state_t *st, const dect_obs_t *o, const uint8_t tail[DECT_TAI
     bump(&st->stats.qt_unmatched);
 }
 
-/* Apply, oldest first, every held QT that shares the slot position of this base. */
+/* Apply, oldest first, every held QT that shares the carrier and slot position of this base. */
 static void apply_pending(state_t *st, entry_t *e)
 {
     uint32_t kept = 0u;
     uint32_t i;
 
     for (i = 0u; i < st->pending_count; i++) {
-        if (phase_distance(st->pending[i].time_ticks, e->nt_ticks) <= DECT_TRACKER_PHASE_TOL_TICKS &&
+        if (st->pending[i].carrier == e->nt_carrier &&
+            phase_distance(st->pending[i].time_ticks, e->nt_ticks) <= DECT_TRACKER_PHASE_TOL_TICKS &&
             recent(st->pending[i].time_ticks, e->nt_ticks)) {
             apply_qt(e, &st->pending[i]);
             if (st->stats.qt_unmatched > 0u) {
@@ -401,7 +396,7 @@ dect_status_t dect_tracker_add(dect_tracker_t *tracker, const dect_obs_t *obs, s
             }
         } else {
             bump(&st->stats.crc_good);
-            if (a.kind == DECT_TAIL_NT) {
+            if (dect_mac_is_identity(&a, obs[i].direction)) {
                 add_nt(st, &obs[i], a.tail);
             }
         }

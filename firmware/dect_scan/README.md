@@ -7,7 +7,7 @@ Receive-only DECT 6.0 identity scanner for a bare ESP32-S3, for the owner's own 
 capture, over the 100 ms limit of `docs/ARCHITECTURE.md` gate B0: measure it with `selftest` and `stats`.
 
 Set the board's crystal correction with `xtal set <ppb>` before relying on slot numbers: identities are found with a
-large error, but slot information can then be missing or attached to the wrong base (`docs/RESULTS.md`).
+large error, but slot information can then be missing (`docs/RESULTS.md`).
 
 Build (ESP-IDF 6.1.1, submodules checked out):
 

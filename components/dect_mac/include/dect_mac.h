@@ -6,6 +6,10 @@
  *
  * Only NT and QT tails are ever returned. Every other tail (higher-layer signalling CT, MT, paging
  * and the rest) is returned as zero bytes.
+ *
+ * TA = 010 with BA other than 111 is NT on a connectionless bearer (EN 300 175-3 table 7.1), which only
+ * a base sends. The parser is not told the direction, so it classifies it as NT either way: use
+ * dect_mac_is_identity() before showing or recording an identity.
  */
 #ifndef DECT_MAC_H
 #define DECT_MAC_H
@@ -17,9 +21,9 @@
 #define DECT_RFPI_BYTES 5u
 
 typedef enum {
-    DECT_TAIL_OTHER = 0, /* TA = 010 or 101 */
+    DECT_TAIL_OTHER = 0, /* TA = 101, or 010 with BA = 111 (DummyPointer and ULE, not studied) */
     DECT_TAIL_CT = 1,    /* TA = 000 or 001, never returned */
-    DECT_TAIL_NT = 2,    /* TA = 011, identity: the tail is the RFPI */
+    DECT_TAIL_NT = 2,    /* TA = 011, or 010 with BA != 111: the tail is the RFPI */
     DECT_TAIL_QT = 3,    /* TA = 100, system information */
     DECT_TAIL_MT = 4,    /* TA = 110, never returned */
     DECT_TAIL_PT = 5     /* TA = 111 (paging from a base, MT from a handset), never returned */
@@ -32,6 +36,16 @@ typedef struct {
     uint8_t kind;   /* dect_tail_kind_t */
     uint8_t tail[DECT_TAIL_BYTES]; /* a8..a47 for NT and QT, else zero */
 } dect_afield_t;
+
+#define DECT_TA_NT_CONNECTIONLESS 2u /* TA = 010 */
+
+/* Non-zero if this A field, from a packet of this direction (dect_dir_t), gives an identity. a must not
+ * be NULL. */
+static inline int dect_mac_is_identity(const dect_afield_t *a, uint8_t direction)
+{
+    return a->kind == (uint8_t)DECT_TAIL_NT &&
+           (a->ta != DECT_TA_NT_CONNECTIONLESS || direction == (uint8_t)DECT_DIR_FP);
+}
 
 typedef struct {
     uint8_t e;        /* a secondary identity list is available */

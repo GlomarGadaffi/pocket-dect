@@ -29,7 +29,7 @@
 #include "dect_cmd.h"
 #include "dect_export.h"
 #include "radio.h"
-#include "selftest_burst.h"
+#include "selftest_fill.h"
 
 #define APP_CORE 1
 #define APP_PRIORITY 5
@@ -405,7 +405,7 @@ static void print_packet(const dect_burst_t *b, uint64_t t0)
                    (uint32_t)(ticks % DECT_FRAME_TICKS), (unsigned)(b->carrier + DECT_CARRIER_NUMBER_BASE),
                    b->direction == (uint8_t)DECT_DIR_FP ? "base" : "handset", b->freq_offset_hz, b->power,
                    (unsigned)b->sync_errors);
-    if (a.kind == (uint8_t)DECT_TAIL_NT) {
+    if (dect_mac_is_identity(&a, b->direction)) {
         console_printf("NT ");
         print_rfpi_bytes(a.tail);
     } else if (a.kind == (uint8_t)DECT_TAIL_QT && dect_mac_decode_qt(a.tail, &q) == DECT_OK) {
@@ -624,8 +624,7 @@ static void cmd_selftest(void)
 
     /* The radio's capture bank serves as the buffer: it is reserved memory, ordinary SRAM while no capture runs,
      * and the memory the processing is timed on for real captures. */
-    memset(input, 0, SELFTEST_STRIDE * sizeof(input[0]));
-    memcpy(input, dect_selftest_words, sizeof(dect_selftest_words));
+    selftest_fill(input, SELFTEST_STRIDE);
     memset(&capture, 0, sizeof(capture));
     for (uint32_t s = 0; s < SELFTEST_COPIES; s++) {
         capture.seg[s].words = input;

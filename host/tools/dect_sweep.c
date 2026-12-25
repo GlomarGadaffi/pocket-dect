@@ -192,11 +192,11 @@ static void crystal_sweep(void)
     crystal_row(50.0, 1, 2102u);
     crystal_row(-50.0, 1, 2103u);
     printf("\nA static (Qt) message carries no identity. The tracker gives it to the base whose latest identity it\n"
-           "heard at the same place in the frame, within 20 us. With one processing pass per capture, the clocks\n"
-           "drift apart by more than that between sightings when the crystal is far off. The identity is still\n"
-           "found, but the slot information is then missing, or is another base's (the two bases here that share\n"
-           "a place in the frame), which is the worse outcome. Store the board's crystal correction with `xtal\n"
-           "set` before relying on slot numbers.\n");
+           "heard on the same carrier at the same place in the frame, within 20 us. With one processing pass per\n"
+           "capture, the clocks drift apart by more than that between sightings when the crystal is far off. The\n"
+           "identity is still found, but the slot information is then missing. No row above gave a base another's\n"
+           "numbers; the simulated bases are each on their own carrier, and two bases sharing one could still be\n"
+           "confused. Store the board's crystal correction with `xtal set` before relying on slot numbers.\n");
 }
 
 int main(void)

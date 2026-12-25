@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * Privacy mask (dect_mask.h). Where the header leaves room, this errs towards masking more:
+ * Privacy mask (dect_mask.h). The energy windows compare block powers about the capture's mean, so that LO
+ * leakage does not hide a packet; dect_mask_block_power() reports the power as received.
+ * Where the header leaves room, this errs towards masking more:
  * - a capture that starts loud holds energy onsets off as if it had begun with one, because that packet's B field
  *   is still on the air;
  * - a decoded packet holds energy onsets off for the same time after its start, so a level dip in its B field
@@ -54,8 +56,33 @@ static uint32_t block_count(uint32_t total)
     return (total + DECT_MASK_BLOCK_SAMPLES - 1u) / DECT_MASK_BLOCK_SAMPLES;
 }
 
-/* Mean I^2+Q^2 of a block that starts inside the capture. The sum is at most 160 * 524288. */
-static uint32_t block_mean(const dect_capture_t *capture, uint32_t total, uint32_t block)
+typedef struct {
+    int32_t i;
+    int32_t q;
+} offset_t;
+
+/* Mean I and Q of the capture, rounded to nearest. */
+static offset_t capture_dc(const dect_capture_t *capture, uint32_t total)
+{
+    int64_t sum_i = 0;
+    int64_t sum_q = 0;
+    const int64_t half = (int64_t)(total / 2u);
+    offset_t dc;
+
+    for (uint32_t s = 0; s < capture->segs; s++) {
+        for (uint32_t n = 0; n < capture->seg[s].count; n++) {
+            sum_i += dect_iq_i(capture->seg[s].words[n]);
+            sum_q += dect_iq_q(capture->seg[s].words[n]);
+        }
+    }
+    dc.i = (int32_t)((sum_i + (sum_i >= 0 ? half : -half)) / (int64_t)total);
+    dc.q = (int32_t)((sum_q + (sum_q >= 0 ? half : -half)) / (int64_t)total);
+    return dc;
+}
+
+/* Mean (I - dc.i)^2 + (Q - dc.q)^2 of a block that starts inside the capture. Each difference is at most
+ * 1023, so the sum is at most 160 * 2 * 1023^2. */
+static uint32_t block_mean(const dect_capture_t *capture, uint32_t total, uint32_t block, offset_t dc)
 {
     const uint32_t start = block * DECT_MASK_BLOCK_SAMPLES;
     const uint32_t left = total - start;
@@ -64,8 +91,8 @@ static uint32_t block_mean(const dect_capture_t *capture, uint32_t total, uint32
 
     for (uint32_t n = 0; n < len; n++) {
         const uint32_t word = word_at(capture, start + n);
-        const int32_t i = dect_iq_i(word);
-        const int32_t q = dect_iq_q(word);
+        const int32_t i = dect_iq_i(word) - dc.i;
+        const int32_t q = dect_iq_q(word) - dc.q;
 
         sum += (uint32_t)(i * i + q * q);
     }
@@ -83,7 +110,7 @@ dect_status_t dect_mask_block_power(const dect_capture_t *capture, uint32_t bloc
     if (block >= block_count(total)) {
         return DECT_E_RANGE;
     }
-    *power = block_mean(capture, total, block);
+    *power = block_mean(capture, total, block, (offset_t){0, 0});
     return DECT_OK;
 }
 
@@ -148,6 +175,7 @@ static void add_energy_windows(const dect_capture_t *capture, uint32_t total, co
                                size_t burst_count, window_list_t *list)
 {
     const uint32_t blocks = block_count(total);
+    const offset_t dc = capture_dc(capture, total);
     uint32_t quietest = UINT32_MAX;
     uint32_t threshold;
     uint32_t floor_power;
@@ -158,20 +186,20 @@ static void add_energy_windows(const dect_capture_t *capture, uint32_t total, co
     bool have_onset;
 
     for (uint32_t b = 0; b < blocks; b++) {
-        const uint32_t mean = block_mean(capture, total, b);
+        const uint32_t mean = block_mean(capture, total, b, dc);
 
         quietest = mean < quietest ? mean : quietest;
     }
-    /* the mean is at most 524288, so these cannot overflow */
+    /* a block's mean is at most 2 * 1023^2, so these cannot overflow */
     threshold = quietest * DECT_MASK_THRESHOLD_RATIO;
     floor_power = quietest * DECT_MASK_FLOOR_RATIO;
 
     /* a run that reaches back to the first block has no onset: see the top of the file */
-    in_run = block_mean(capture, total, 0u) > floor_power;
+    in_run = block_mean(capture, total, 0u, dc) > floor_power;
     counted = in_run;
-    have_onset = block_mean(capture, total, 0u) > threshold;
+    have_onset = block_mean(capture, total, 0u, dc) > threshold;
     for (uint32_t b = 1; b < blocks; b++) {
-        const uint32_t mean = block_mean(capture, total, b);
+        const uint32_t mean = block_mean(capture, total, b, dc);
         uint32_t s;
 
         if (mean <= floor_power) {

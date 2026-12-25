@@ -272,8 +272,9 @@ of this, which supports keeping the released firmware receive-only.
 `sdr/CMakeLists.txt:5` requires the `sdr_os` component, and `sdr_os` is **AGPL-3.0-or-later**
 (SPDX lines in `components/common/sdr_os/`), unlike `esp_sdr` (GPL-3.0-or-later). Linking it
 brings AGPL terms into the image. The alternative is our own GPL implementation of the small
-interface that `esp_sdr` uses, without copying upstream's header. That alternative was taken:
-`firmware/dect_scan/components/sdr_os/` is our own GPL-3.0-or-later layer and no AGPL file is linked.
+interface that `esp_sdr` uses. That alternative was taken:
+`firmware/dect_scan/components/sdr_os/` is our own GPL-3.0-or-later layer and no AGPL file is linked. It is not a
+clean-room implementation: see `docs/ARCHITECTURE.md` section 3.
 
 ## What would settle the unknowns, cheapest first
 

@@ -25,7 +25,8 @@
 /* No second energy onset this soon after one (400 us: longer than a P32 packet). */
 #define DECT_MASK_HOLDOFF_SAMPLES 6400u
 /* A block is loud when its mean power exceeds this multiple of the quietest block's, and above the
- * floor when it exceeds the smaller multiple. */
+ * floor when it exceeds the smaller multiple. Here power is taken about the mean of I and Q over the
+ * whole capture, so that LO leakage does not count. */
 #define DECT_MASK_THRESHOLD_RATIO 4u
 #define DECT_MASK_FLOOR_RATIO 2u
 
@@ -37,7 +38,8 @@ typedef struct {
 } dect_window_t;
 
 /* Mean I^2+Q^2 of block `block` (samples block*160 ...); a short last block is averaged over what it
- * has. Carries no modulation content: safe to export. DECT_E_RANGE past the last block. */
+ * has. As received, DC included. Carries no modulation content: safe to export. DECT_E_RANGE past the
+ * last block. */
 dect_status_t dect_mask_block_power(const dect_capture_t *capture, uint32_t block, uint32_t *power);
 
 /*

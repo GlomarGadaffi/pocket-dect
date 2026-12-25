@@ -19,7 +19,7 @@ noise, no DC or I/Q error, no crystal error. 10 independent runs of 64 captures 
 | Eb/N0 (dB) | Packets on air | Decoded | Runs with base confirmed | Seconds to confirm, mean (worst) | Runs with static info | False CRC-good |
 |---|---|---|---|---|---|---|
 | 6 | 320 | 1.9 % | 2/10 | 6.1 (6.7) | 1/10 | 0 |
-| 8 | 320 | 19.7 % | 10/10 | 1.5 (3.1) | 3/10 | 0 |
+| 8 | 320 | 20.0 % | 10/10 | 1.5 (3.1) | 3/10 | 0 |
 | 9 | 320 | 35.3 % | 10/10 | 1.4 (3.8) | 7/10 | 0 |
 | 10 | 320 | 61.2 % | 10/10 | 0.6 (1.3) | 7/10 | 0 |
 | 11 | 320 | 75.3 % | 10/10 | 0.6 (1.1) | 10/10 | 0 |
@@ -39,29 +39,29 @@ capture timer together. "Corrected" means the receiver was told e exactly.
 
 | Crystal (ppm) | Corrected | Packets on air | Decoded | Bases confirmed | Slot and carrier number right | Slot or carrier number wrong | Frame anchor within 16 ticks | Mean reported offset shift (kHz) | Worst offset error (kHz) | False CRC-good |
 |---|---|---|---|---|---|---|---|---|---|---|
-| +0 | no | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -2.7 | 4.6 | 0 |
+| +0 | no | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -2.8 | 4.6 | 0 |
 | +10 | no | 224 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -22.0 | 4.6 | 0 |
-| -10 | no | 200 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | +15.1 | 5.3 | 0 |
-| +20 | no | 223 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -41.4 | 4.6 | 0 |
-| -20 | no | 197 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | +34.8 | 5.9 | 0 |
-| +40 | no | 208 | 100.0 % | 5/5 | 3/5 | 1 | 3/5 | -79.6 | 4.6 | 0 |
-| -40 | no | 205 | 100.0 % | 5/5 | 4/5 | 0 | 4/5 | +73.8 | 4.4 | 0 |
-| +60 | no | 210 | 100.0 % | 5/5 | 2/5 | 2 | 0/5 | -118.7 | 4.2 | 0 |
-| -60 | no | 225 | 100.0 % | 5/5 | 2/5 | 0 | 2/5 | +111.5 | 4.9 | 0 |
-| +100 | no | 210 | 100.0 % | 5/5 | 2/5 | 2 | 0/5 | -196.4 | 4.9 | 0 |
-| -100 | no | 219 | 100.0 % | 5/5 | 1/5 | 2 | 1/5 | +189.4 | 4.0 | 0 |
-| +150 | no | 216 | 100.0 % | 5/5 | 2/5 | 2 | 1/5 | -291.1 | 3.4 | 0 |
-| -150 | no | 215 | 100.0 % | 5/5 | 2/5 | 0 | 2/5 | +285.2 | 4.8 | 0 |
+| -10 | no | 200 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | +15.2 | 4.6 | 0 |
+| +20 | no | 223 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -40.8 | 3.1 | 0 |
+| -20 | no | 197 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | +34.7 | 5.9 | 0 |
+| +40 | no | 208 | 100.0 % | 5/5 | 4/5 | 0 | 4/5 | -79.8 | 4.6 | 0 |
+| -40 | no | 205 | 100.0 % | 5/5 | 4/5 | 0 | 4/5 | +74.0 | 4.4 | 0 |
+| +60 | no | 210 | 100.0 % | 5/5 | 2/5 | 0 | 0/5 | -118.8 | 4.2 | 0 |
+| -60 | no | 225 | 100.0 % | 5/5 | 2/5 | 0 | 2/5 | +111.7 | 4.9 | 0 |
+| +100 | no | 210 | 100.0 % | 5/5 | 2/5 | 0 | 0/5 | -196.4 | 4.9 | 0 |
+| -100 | no | 219 | 100.0 % | 5/5 | 1/5 | 0 | 1/5 | +189.5 | 4.0 | 0 |
+| +150 | no | 216 | 100.0 % | 5/5 | 4/5 | 0 | 1/5 | -290.9 | 3.4 | 0 |
+| -150 | no | 215 | 100.0 % | 5/5 | 2/5 | 0 | 2/5 | +285.3 | 4.3 | 0 |
 | +200 | no | 214 | 67.8 % | 3/5 | 0/5 | 0 | 0/5 | -232.8 | 3.4 | 0 |
 | -200 | no | 212 | 70.3 % | 4/5 | 0/5 | 0 | 0/5 | +305.3 | 5.1 | 0 |
-| +20 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -3.2 | 4.5 | 0 |
-| -20 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -3.0 | 4.5 | 0 |
-| +50 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -2.6 | 4.8 | 0 |
-| -50 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -3.4 | 4.3 | 0 |
+| +20 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -3.3 | 4.7 | 0 |
+| -20 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -2.4 | 3.0 | 0 |
+| +50 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -2.1 | 2.5 | 0 |
+| -50 | yes | 216 | 100.0 % | 5/5 | 5/5 | 0 | 5/5 | -3.4 | 4.4 | 0 |
 
 A static (Qt) message carries no identity. The tracker gives it to the base whose latest identity it
-heard at the same place in the frame, within 20 us. With one processing pass per capture, the clocks
-drift apart by more than that between sightings when the crystal is far off. The identity is still
-found, but the slot information is then missing, or is another base's (the two bases here that share
-a place in the frame), which is the worse outcome. Store the board's crystal correction with `xtal
-set` before relying on slot numbers.
+heard on the same carrier at the same place in the frame, within 20 us. With one processing pass per
+capture, the clocks drift apart by more than that between sightings when the crystal is far off. The
+identity is still found, but the slot information is then missing. No row above gave a base another's
+numbers; the simulated bases are each on their own carrier, and two bases sharing one could still be
+confused. Store the board's crystal correction with `xtal set` before relying on slot numbers.

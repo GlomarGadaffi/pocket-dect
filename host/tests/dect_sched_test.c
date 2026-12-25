@@ -494,6 +494,42 @@ static void mask_weak_packet(void)
     CHECK(windows_for(NULL, 0) == 0);
 }
 
+/* LO leakage: a constant added to every sample. */
+static void add_dc(int16_t dc_i, int16_t dc_q)
+{
+    for (uint32_t n = 0; n < N; n++) {
+        words[n] = dect_iq_pack((int16_t)(dect_iq_i(words[n]) + dc_i), (int16_t)(dect_iq_q(words[n]) + dc_q));
+    }
+}
+
+/*
+ * A DC offset larger than a packet's amplitude (|DC| 57, packet 40) must not hide the packet from the
+ * energy windows: blocks are compared by their power about the capture's mean.
+ */
+static void mask_dc(void)
+{
+    noise_fill();
+    for (int32_t n = 10000; n < 10000 + 5889; n++) {
+        const uint32_t q4 = (uint32_t)n % 4u;
+        const int16_t i = (int16_t)(q4 == 0u ? 40 : (q4 == 2u ? -40 : 0));
+        const int16_t q = (int16_t)(q4 == 1u ? 40 : (q4 == 3u ? -40 : 0));
+
+        words[n] = dect_iq_pack(i, q);
+    }
+    add_dc(40, -40);
+    CHECK(windows_for(NULL, 0) == 1);
+    CHECK(win[0].start == 9920 && win[0].len == 1280);
+
+    /* noise alone, and a capture that starts mid-packet, stay shut with the same offset */
+    noise_fill();
+    add_dc(-40, 40);
+    CHECK(windows_for(NULL, 0) == 0);
+    noise_fill();
+    packet(0, 3000);
+    add_dc(40, -40);
+    CHECK(windows_for(NULL, 0) == 0);
+}
+
 static void mask_quiet_cases(void)
 {
     noise_fill();
@@ -652,6 +688,7 @@ int main(void)
     mask_merge();
     mask_full();
     mask_random();
+    mask_dc();
     printf("dect_sched_test: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

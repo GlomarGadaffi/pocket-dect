@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * DECT receive PHY, fixed point. One carrier at a time over the whole capture:
+ * DECT receive PHY, fixed point. First the mean of I and of Q over the capture (LO leakage) is measured; then
+ * one carrier at a time over the whole capture:
  *
- *   16 MS/s words -> mix to the carrier -> [1 3 3 1] decimator to 8 MS/s
+ *   16 MS/s words, less that mean -> mix to the carrier -> [1 3 3 1] decimator to 8 MS/s
  *     -> 24-tap polyphase low-pass, resampling by 72/125 to 4.608 MS/s (4 samples per symbol)
  *     -> FM discriminator (angle of y[n] conj y[n-1]) -> [1 2 1] smoothing
  *     -> S-field search over a 32-symbol window -> 64 A-field bits
@@ -10,8 +11,9 @@
  * The S field holds 16 ones and 16 zeros, so correlating it needs no knowledge of the frequency
  * offset, and the mean of the discriminator over it is that offset. That mean is the slicing level.
  *
- * Images and clipping products that repeat a packet's A field, plain or inverted, 20 dB down are
- * dropped after all carriers are done (only possible if the source carrier is enabled).
+ * Images and clipping products are dropped after all carriers are done (only possible if the source
+ * carrier is enabled): a report that repeats a packet's A field 20 dB down, or that is weaker at all and
+ * has its exact complement with the other direction's S field.
  *
  * Privacy: the only demodulated history kept is the 128-sample (32-symbol) window; after a match,
  * exactly 64 bits are taken forward from it. The signal buffers are wiped before returning.
@@ -45,7 +47,9 @@
 /* Offsets beyond this are leakage from another carrier, not a DECT transmitter (limit: 50 kHz). */
 #define OFFSET_LIMIT_HZ 400000
 /* A report this close in time to a 20 dB stronger one with the same or the inverted A field is its
- * image or clipping product (the same interval as DECT_TRACKER_DUP_TICKS). */
+ * image or clipping product (the same interval as DECT_TRACKER_DUP_TICKS). An image of a base packet
+ * comes out as a handset packet with every bit inverted; no transmitter sends that at the same instant,
+ * so such a report only has to be the weaker one. Image rejection can be well under 20 dB. */
 #define COPY_TICKS 200
 #define COPY_POWER_RATIO 100u
 #define COPY_MARK 0xFFu
@@ -83,6 +87,8 @@ typedef struct {
     uint8_t max_errors;
 
     /* mixer and decimator */
+    int32_t dc_i; /* the capture's mean, subtracted from every sample */
+    int32_t dc_q;
     uint32_t nco_index;
     uint32_t nco_step;
     int32_t hist_i[2];
@@ -120,6 +126,7 @@ typedef struct {
     const dect_capture_t *capture;
     uint32_t seg;
     uint32_t at;
+    uint32_t fill; /* the word read past the end: the capture's mean, so it mixes to zero */
 } cursor_t;
 
 typedef struct {
@@ -127,18 +134,20 @@ typedef struct {
     size_t capacity;
     size_t count;
     uint32_t total; /* samples in the capture */
+    int32_t dc_i;   /* mean of I and Q over the capture */
+    int32_t dc_q;
     uint8_t carrier;
     uint8_t full;
 } sink_t;
 
-/* The next input sample, zero past the end of the capture. */
+/* The next input sample, the fill word past the end of the capture. */
 static uint32_t next_word(cursor_t *c)
 {
     const dect_iq_seg_t *seg;
     uint32_t word;
 
     if (c->seg >= c->capture->segs) {
-        return 0u;
+        return c->fill;
     }
     seg = &c->capture->seg[c->seg];
     word = seg->words[c->at];
@@ -150,11 +159,39 @@ static uint32_t next_word(cursor_t *c)
     return word;
 }
 
-/* Mix one sample to the carrier: multiply by e^(-j theta). Result in Q4. */
+/* Sum over n samples divided by n, rounded to nearest, halves away from zero. n > 0. */
+static int32_t rounded_mean(int64_t sum, uint32_t n)
+{
+    const int64_t half = (int64_t)(n / 2u);
+
+    return (int32_t)(((sum >= 0) ? sum + half : sum - half) / (int64_t)n);
+}
+
+/* Mean I and Q of a validated capture of `total` samples. */
+static void capture_mean(const dect_capture_t *capture, uint32_t total, int32_t *mean_i,
+                         int32_t *mean_q)
+{
+    int64_t sum_i = 0;
+    int64_t sum_q = 0;
+    uint32_t s;
+    uint32_t k;
+
+    for (s = 0u; s < capture->segs; s++) {
+        for (k = 0u; k < capture->seg[s].count; k++) {
+            sum_i += dect_iq_i(capture->seg[s].words[k]);
+            sum_q += dect_iq_q(capture->seg[s].words[k]);
+        }
+    }
+    *mean_i = rounded_mean(sum_i, total);
+    *mean_q = rounded_mean(sum_q, total);
+}
+
+/* Remove the mean and mix one sample to the carrier: multiply by e^(-j theta). Result in Q4;
+ * |i|, |q| <= 1023 after the mean, so at most 23152. */
 static void mix(phy_state_t *st, uint32_t word, int32_t *out_i, int32_t *out_q)
 {
-    const int32_t i = dect_iq_i(word);
-    const int32_t q = dect_iq_q(word);
+    const int32_t i = dect_iq_i(word) - st->dc_i;
+    const int32_t q = dect_iq_q(word) - st->dc_q;
     const int32_t c = dect_phy_nco[2u * st->nco_index];
     const int32_t s = dect_phy_nco[2u * st->nco_index + 1u];
 
@@ -505,10 +542,12 @@ static void carrier_reset(phy_state_t *st, uint32_t carrier)
 static void run_carrier(phy_state_t *st, const dect_capture_t *capture, sink_t *sink)
 {
     const uint32_t pairs_total = (sink->total + FLUSH_SAMPLES + 1u) / 2u;
-    cursor_t cursor = { capture, 0u, 0u };
+    cursor_t cursor = { capture, 0u, 0u, dect_iq_pack((int16_t)sink->dc_i, (int16_t)sink->dc_q) };
     uint32_t done = 0u;
 
     carrier_reset(st, sink->carrier);
+    st->dc_i = sink->dc_i;
+    st->dc_q = sink->dc_q;
     while (done < pairs_total) {
         const uint32_t left = pairs_total - done;
         const uint32_t pairs = (left < BLOCK_PAIRS) ? left : BLOCK_PAIRS;
@@ -545,14 +584,18 @@ static int is_copy(const dect_burst_t *b, const dect_burst_t *source)
     uint32_t k;
 
     if (b->carrier == source->carrier || apart > COPY_TICKS || apart < -COPY_TICKS ||
-        b->power > source->power / COPY_POWER_RATIO) {
+        b->power >= source->power) {
         return 0;
     }
     for (k = 0u; k < DECT_PHY_AFIELD_BYTES; k++) {
         same += (uint32_t)(b->afield[k] == source->afield[k]);
         inverted += (uint32_t)(b->afield[k] == (uint8_t)~source->afield[k]);
     }
-    return same == DECT_PHY_AFIELD_BYTES || inverted == DECT_PHY_AFIELD_BYTES;
+    if (inverted == DECT_PHY_AFIELD_BYTES && b->direction != source->direction) {
+        return 1; /* weaker at all is enough */
+    }
+    return b->power <= source->power / COPY_POWER_RATIO &&
+           (same == DECT_PHY_AFIELD_BYTES || inverted == DECT_PHY_AFIELD_BYTES);
 }
 
 /*
@@ -643,6 +686,7 @@ dect_status_t dect_phy_process(dect_phy_t *phy, const dect_capture_t *capture, d
     sink.count = 0u;
     sink.total = total;
     sink.full = 0u;
+    capture_mean(capture, total, &sink.dc_i, &sink.dc_q);
     for (c = 0u; c < DECT_CARRIERS; c++) {
         if ((st->carrier_mask & (1u << c)) != 0u) {
             sink.carrier = (uint8_t)c;

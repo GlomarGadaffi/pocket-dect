@@ -181,13 +181,15 @@ static void test_parse_kinds(void)
     for (h = 0u; h < 256u; h++) {
         uint8_t a[8];
         dect_afield_t f;
+        /* EN 300 175-3 table 7.1: TA 010 with BA other than 111 is NT on a connectionless bearer */
+        uint8_t kind = ((h >> 5) == 2u && ((h >> 1) & 7u) != 7u) ? (uint8_t)DECT_TAIL_NT : kinds[h >> 5];
 
         make_afield((uint8_t)h, tail, a);
         CHECK(dect_mac_parse(a, &f) == DECT_OK);
         CHECK(f.header == h);
         CHECK(f.ta == (h >> 5));
         CHECK(f.ba == ((h >> 1) & 7u));
-        CHECK(f.kind == kinds[h >> 5]);
+        CHECK(f.kind == kind);
         if (f.kind == DECT_TAIL_NT || f.kind == DECT_TAIL_QT) {
             CHECK(memcmp(f.tail, tail, 5u) == 0);
         } else {
@@ -667,6 +669,66 @@ static void test_tracker_qt_association(void)
     check_associated(t0);
 }
 
+/* A QT names the carrier it is sent on (CN, clause 7.2.3.2.10) and goes out on the bearer of that base's
+ * NT, so a QT on another carrier is another base's, however well its slot position matches. */
+static void test_tracker_qt_carrier(void)
+{
+    const uint64_t t0 = 5u * FRAME + slot_ticks(3u);
+    dect_base_t a;
+    dect_base_t b;
+    dect_obs_t o;
+
+    /* base A on carrier index 2 (CN 25), base B on index 4 (CN 27), same slot; B's QT before B's NT */
+    reset();
+    add1(nt(RFPI_A, t0));
+    o = qt_static(0u, 3u, 0u, 27u, t0 + FRAME);
+    o.carrier = 4u;
+    add1(o);
+    CHECK(find_base(RFPI_A, &a) && a.qt_count == 0u && a.has_static == 0u && a.has_anchor == 0u);
+    CHECK(stats().qt_unmatched == 1u);
+    /* another NT from A must not take it either */
+    add1(nt(RFPI_A, t0 + 2u * FRAME));
+    CHECK(find_base(RFPI_A, &a) && a.qt_count == 0u);
+    o = nt(RFPI_B, t0 + 3u * FRAME);
+    o.carrier = 4u;
+    add1(o);
+    CHECK(find_base(RFPI_A, &a) && a.qt_count == 0u && a.has_static == 0u);
+    CHECK(find_base(RFPI_B, &b) && b.qt_count == 1u && b.static_info.carrier_number == 27u);
+    CHECK(stats().qt_unmatched == 0u);
+
+    /* a base that moves its bearer: the QT waits for the NT on the new carrier */
+    reset();
+    add1(nt(RFPI_A, t0));
+    o = qt_static(0u, 3u, 0u, 24u, t0 + FRAME);
+    o.carrier = 1u;
+    add1(o);
+    CHECK(find_base(RFPI_A, &a) && a.qt_count == 0u);
+    o = nt(RFPI_A, t0 + 2u * FRAME);
+    o.carrier = 1u;
+    add1(o);
+    CHECK(find_base(RFPI_A, &a) && a.qt_count == 1u && a.static_info.carrier_number == 24u);
+}
+
+/* Header 0x42: TA 010, BA 001, identity on a connectionless bearer. Only a base sends it. */
+static void test_tracker_connectionless(void)
+{
+    dect_base_t a;
+    dect_obs_t o;
+
+    reset();
+    add1(make_obs(0x42u, RFPI_A, 1000u));
+    add1(make_obs(0x42u, RFPI_A, 1000u + FRAME));
+    CHECK(count() == 1u);
+    CHECK(find_base(RFPI_A, &a) && a.confirmed == 1u && a.nt_from_base == 2u);
+
+    /* with a handset S field, table 7.1 gives no identity: nothing is listed */
+    reset();
+    o = make_obs(0x42u, RFPI_B, 1000u);
+    o.direction = DECT_DIR_PP;
+    add1(o);
+    CHECK(count() == 0u && stats().crc_good == 1u);
+}
+
 static void test_tracker_qt_position(void)
 {
     dect_base_t a;
@@ -1029,6 +1091,8 @@ int main(void)
     test_tracker_confirm();
     test_tracker_duplicates();
     test_tracker_qt_association();
+    test_tracker_qt_carrier();
+    test_tracker_connectionless();
     test_tracker_qt_position();
     test_tracker_anchor();
     test_tracker_qt_kinds();

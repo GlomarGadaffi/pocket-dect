@@ -16,6 +16,13 @@ endif()
 string(REGEX MATCHALL
        " [TtWw] (esp_sdr_tx_|esp_sdr_dac_|force_tx_gain|esp_wifi_80211_tx|esp_wifi_start|esp_bt_controller_)[^\r\n]*"
        tx "${syms}")
+# The RF certification transmit functions of Espressif's librftest, which CONFIG_ESP_PHY_ENABLE_CERT_TEST links
+# (ESP-IDF 6.1.1 components/esp_phy/include/esp_phy_cert_test.h). Whole names only, or a compiler clone of one:
+# the receive path keeps other names holding "tx" (stop_tx_tone). host/tests/check_no_tx.cmake tests the list.
+string(REGEX MATCHALL
+       " [TtWw] (esp_phy_(wifi|ble|bt)_[a-z0-9_]*tx[a-z0-9_]*|esp_phy_tx_[a-z0-9_]*|bt_tx_tone|tx_contin_en)([.][^\r\n]*)?[\r\n]"
+       cert "${syms}\n")
+list(APPEND tx ${cert})
 if(tx)
   message(FATAL_ERROR "no_tx: transmit code linked into a receive-only image:${tx}")
 endif()

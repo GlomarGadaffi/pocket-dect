@@ -36,11 +36,14 @@ uint16_t dect_mac_rcrc(const uint8_t data[6])
     return (uint16_t)(crc ^ 1u);
 }
 
-static uint8_t tail_kind(uint8_t ta)
+static uint8_t tail_kind(uint8_t ta, uint8_t ba)
 {
     static const uint8_t kinds[8] = {DECT_TAIL_CT, DECT_TAIL_CT,    DECT_TAIL_OTHER, DECT_TAIL_NT,
                                      DECT_TAIL_QT, DECT_TAIL_OTHER, DECT_TAIL_MT,    DECT_TAIL_PT};
 
+    if (ta == DECT_TA_NT_CONNECTIONLESS && ba != 7u) { /* table 7.1 */
+        return DECT_TAIL_NT;
+    }
     return kinds[ta & 7u];
 }
 
@@ -59,7 +62,7 @@ dect_status_t dect_mac_parse(const uint8_t afield[DECT_AFIELD_BYTES], dect_afiel
     out->header = afield[0];
     out->ta = (uint8_t)(afield[0] >> 5);
     out->ba = (uint8_t)((afield[0] >> 1) & 7u);
-    out->kind = tail_kind(out->ta);
+    out->kind = tail_kind(out->ta, out->ba);
     /* Nothing but identity and system information leaves this function. */
     if (out->kind == DECT_TAIL_NT || out->kind == DECT_TAIL_QT) {
         memcpy(out->tail, &afield[1], DECT_TAIL_BYTES);

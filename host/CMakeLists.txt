@@ -122,6 +122,14 @@ foreach(src IN LISTS tools)
   endif()
 endforeach()
 
+# The firmware's receive-only gate, run over made-up symbol lists.
+dect_selected(dect_no_tx_gate use)
+if(use)
+  add_test(NAME dect_no_tx_gate COMMAND ${CMAKE_COMMAND} "-DGATE=${repo}/firmware/dect_scan/no_tx.cmake"
+                                        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}"
+                                        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_no_tx.cmake")
+endif()
+
 # The decoder over the files dect_e2e_test writes into the build directory: continuous air, noise, and the
 # firmware's export text turned back into samples by tools/iq_plot.py.
 if(TARGET dect_e2e_test AND TARGET dect_decode)

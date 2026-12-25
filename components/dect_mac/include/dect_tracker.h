@@ -80,10 +80,10 @@ dect_status_t dect_tracker_init(dect_tracker_t *tracker);
  * Add the packets of one capture (count may be 0; obs may then be NULL). The batch is the unit for
  * duplicate removal: the copy with the highest power is kept. obs is not retained.
  *
- * NT creates or updates the base with that RFPI. A QT carries no identity: it is applied to the base
- * whose latest base NT shares its slot position (DECT_TRACKER_PHASE_TOL_TICKS) and is no further from
- * it in time than DECT_TRACKER_QT_HOLD_TICKS. An unmatched QT is held in a small bounded list, oldest
- * dropped, and applied when such an NT arrives. Only packets with direction DECT_DIR_FP move slot
+ * NT creates or updates the base with that RFPI (dect_mac_is_identity). A QT carries no identity: it is
+ * applied to the base whose latest base NT is on the same carrier, shares its slot position
+ * (DECT_TRACKER_PHASE_TOL_TICKS) and is no further from it in time than DECT_TRACKER_QT_HOLD_TICKS. An
+ * unmatched QT is held in a small bounded list, oldest dropped, and applied when such an NT arrives. Only packets with direction DECT_DIR_FP move slot
  * positions or carry QT. A full table evicts the longest-unseen unconfirmed entry; if there is none,
  * the new RFPI is dropped and counted. Confirmed entries do not age out.
  *
