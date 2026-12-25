@@ -50,8 +50,13 @@ dect_status_t dect_phy_init(dect_phy_t *phy, const dect_phy_config_t *config);
  * Process one capture. Captures are independent: no signal state carries over between calls.
  *
  * A packet is reported when its S field matches (base or handset pattern) within max_sync_errors and
- * all of a0..a63 lie inside the capture. Each packet appears at most once per carrier. A strong packet
- * may also appear on a neighbouring carrier, at least 20 dB weaker; dect_tracker removes those.
+ * all of a0..a63 lie inside the capture. Each packet appears at most once per carrier. Also dropped:
+ *  - a second match on the same carrier within 420 symbols of one, unless it is 3 dB stronger (a packet's
+ *    own B field can imitate an S field);
+ *  - a match more than 400 kHz off the carrier;
+ *  - a report at least 20 dB weaker than one on another carrier at the same time with the same or the
+ *    inverted A field (images and clipping products), if that carrier is enabled. After DECT_E_FULL
+ *    this is done over what fitted.
  * Results are grouped by carrier index and ascending in start_sample within a carrier.
  *
  * *count is the number written (<= capacity). DECT_E_FULL if more were found than fit.
