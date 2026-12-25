@@ -35,13 +35,16 @@ g726_status_t g726_encode_ulaw(g726_state_t *state, const uint8_t *ulaw, size_t 
 g726_status_t g726_decode_ulaw(g726_state_t *state, const uint8_t *code, size_t code_octets,
                                uint8_t *ulaw, size_t ulaw_capacity);
 
-/* The same with 16-bit linear PCM, full scale -32768..32767 (the codec works on the top 14 bits). */
+/* The same with 16-bit linear PCM, full scale -32768..32767 (the codec works on the top 14 bits), as
+ * G.726 Annex A: the linear decoder has no synchronous coding adjustment and limits its output to 14
+ * bits. */
 g726_status_t g726_encode_linear(g726_state_t *state, const int16_t *pcm, size_t samples,
                                  uint8_t *code, size_t code_capacity);
 g726_status_t g726_decode_linear(g726_state_t *state, const uint8_t *code, size_t code_octets,
                                  int16_t *pcm, size_t pcm_capacity);
 
-/* G.711 mu-law on the same 16-bit scale. */
+/* G.711 mu-law on the same 16-bit scale. A negative input is converted by its one's complement, as the
+ * ITU-T Software Tool Library does. */
 uint8_t g711_linear_to_ulaw(int16_t pcm);
 int16_t g711_ulaw_to_linear(uint8_t ulaw);
 
