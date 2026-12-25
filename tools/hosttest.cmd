@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: GPL-3.0-or-later
 rem Usage: tools\hosttest.cmd [build-dir]   Native host tests with MSVC and Ninja.
 setlocal
 set "BD=%~1"

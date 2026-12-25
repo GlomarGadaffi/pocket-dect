@@ -5,6 +5,7 @@
 #   host/synth/include,        host/synth/src/*.c          library dect_synth
 #   host/tests/*_test.c                                    one executable and one ctest entry each
 #   host/tools/*.c                                         one executable each
+# dect_decode is also run over files written by dect_e2e_test (end of this file).
 #
 # A test or tool links the libraries whose headers it #includes (directly), and each library the
 # libraries its own files include. Only libraries that are needed get built.
@@ -120,3 +121,35 @@ foreach(src IN LISTS tools)
     dect_link(${name} "${src}")
   endif()
 endforeach()
+
+# The decoder over the files dect_e2e_test writes into the build directory: continuous air, noise, and the
+# firmware's export text turned back into samples by tools/iq_plot.py.
+if(TARGET dect_e2e_test AND TARGET dect_decode)
+  set_tests_properties(dect_e2e_test PROPERTIES FIXTURES_SETUP e2e_files)
+
+  function(dect_decode_test name file expect)
+    add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} "-DDECODE=$<TARGET_FILE:dect_decode>" "-DFILE=${file}"
+                                  "-DEXPECT=${expect}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_decode.cmake")
+    set_tests_properties(${name} PROPERTIES FIXTURES_REQUIRED e2e_files TIMEOUT 600)
+  endfunction()
+
+  string(CONCAT five "5 base\\(s\\)"
+         "|RFPI 00 4E B4 BD 50  confirmed[^\n]*sn 2 cn 23"
+         "|RFPI 01 23 45 67 88  confirmed[^\n]*sn 5 cn 25"
+         "|RFPI 02 9A BC DE F0  confirmed[^\n]*sn 9 cn 27"
+         "|RFPI 00 11 22 33 40  confirmed[^\n]*sn 2 cn 24"
+         "|RFPI 03 55 66 77 99  confirmed[^\n]*sn 11 cn 26")
+  dect_decode_test(dect_decode_air e2e_air.iq "${five}")
+  dect_decode_test(dect_decode_noise e2e_noise.iq "0 base\\(s\\)")
+
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME iq_plot_export COMMAND Python3::Interpreter "${repo}/tools/iq_plot.py" e2e_export.log
+                                         -o e2e_export.iq)
+    set_tests_properties(iq_plot_export PROPERTIES FIXTURES_REQUIRED e2e_files FIXTURES_SETUP e2e_export)
+    dect_decode_test(dect_decode_export e2e_export.iq "46080 samples|RFPI 00 4E B4 BD 50")
+    set_tests_properties(dect_decode_export PROPERTIES FIXTURES_REQUIRED "e2e_files;e2e_export")
+  else()
+    message(STATUS "Python 3 not found: the export round trip is not tested")
+  endif()
+endif()

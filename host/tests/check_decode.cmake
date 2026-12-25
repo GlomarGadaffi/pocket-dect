@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Run dect_decode over one file and require each pattern of EXPECT ("|" separated) in what it prints.
+#   cmake -DDECODE=<exe> -DFILE=<file.iq> "-DEXPECT=<regex>|<regex>" -P check_decode.cmake
+if(NOT DECODE OR NOT FILE OR NOT EXPECT)
+  message(FATAL_ERROR "check_decode: DECODE, FILE and EXPECT must be given")
+endif()
+execute_process(COMMAND "${DECODE}" "${FILE}" OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+message("${out}")
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "check_decode: ${DECODE} exited ${rc}")
+endif()
+if(out MATCHES "WARNING")
+  message(FATAL_ERROR "check_decode: the decoder warned")
+endif()
+string(REPLACE "|" ";" patterns "${EXPECT}")
+foreach(pattern IN LISTS patterns)
+  if(NOT out MATCHES "${pattern}")
+    message(FATAL_ERROR "check_decode: not found in the output: ${pattern}")
+  endif()
+endforeach()
